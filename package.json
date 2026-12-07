@@ -63,7 +63,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "test": "node test-remote-access-proxy.mjs && node --test test/compatibility.spec.mjs"
+    "test": "node test-remote-access-proxy.mjs && node --test test/compatibility.spec.mjs test/publish-guard.spec.mjs"
   },
   "devDependencies": {
     "semver": "^7.8.5"

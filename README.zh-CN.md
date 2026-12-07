@@ -151,7 +151,7 @@ node test-remote-access-proxy.mjs   # 期望：78 passed, 0 failed
 
 ### 发版约定
 
-更新 package.json 与 package-lock.json 的版本后推送 main，GitHub Actions 会测试并自动发布 npm。也支持版本 tag 或手动触发。一次性 Trusted Publisher 配置见 [PUBLISHING.md](PUBLISHING.md)。
+更新 package.json 与 package-lock.json 的版本后推送 main，GitHub Actions 会测试并自动发布 npm。也支持版本 tag 或手动触发。main 推送与 tag 抢发同一版本时，后到的那次运行遇到的 E409/E403 重复发布错误，会在 registry 显示该版本来自同一提交（`gitHead`）后改为一条提示（「重复发布已拦截」）；其他发布错误照常让任务失败。一次性 Trusted Publisher 配置见 [PUBLISHING.md](PUBLISHING.md)。
 
 ## 相关项目
 

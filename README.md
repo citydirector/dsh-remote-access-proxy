@@ -149,7 +149,7 @@ The tests mock a DSH upstream (launch-token exchange + `dsh-auth` cookie gate) a
 
 ### Release convention
 
-Bump package.json and package-lock.json together and push main. GitHub Actions tests and publishes the new npm version automatically. Version tags and manual dispatch are also supported. See [PUBLISHING.md](PUBLISHING.md) for the one-time Trusted Publisher setup.
+Bump package.json and package-lock.json together and push main. GitHub Actions tests and publishes the new npm version automatically. Version tags and manual dispatch are also supported. When the main push and the tag race for the same version, the later run's E409/E403 duplicate-publish error is turned into a notice once the registry shows that version with the same commit (`gitHead`); any other publish error still fails the job. See [PUBLISHING.md](PUBLISHING.md) for the one-time Trusted Publisher setup.
 
 ## Related projects
 
