@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
       settingsNumberField,
       settingsTextField,
       writeClipboard,
-    } = require("@deepseek-ai/dsh-client-ui-primitives");
+    } = require("@deepseek-ai/dsh-client-ui-primitives/client");
     const h = react.createElement;
 
     /** Settings namespace — the host row's profile entry id, not a separate registration. */

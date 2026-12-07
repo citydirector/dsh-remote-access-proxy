@@ -80,6 +80,7 @@ Then switch on "Enable TLS" in the page, fill in the path and passphrase, and sa
 - **The remote device can't connect at all** (connection reset): its address isn't in the allow list. The page shows the address it turned away; add it, or click **LAN and VPN only**.
 - **`forbidden` on the remote device**: the path is wrong. Open the full entry address again.
 - **A plain-text `unauthorized` after upgrading DSH**: update this plugin to 1.5.3 or later. DSH 0.2.2 desktop hosts use provider authentication; older plugin versions only know the launch-token exchange.
+- **`launch token unavailable` in `access.log` on every start (DSH 0.2.3-alpha)**: harmless, fixed in 1.5.6. DSH 0.2.3 removed `connection.authenticatedUrl()`; provider authentication carries the session, and 1.5.6 no longer probes the removed method.
 - **A plain-text `bad gateway`**: the proxy could not reach the upstream DSH. The status card's **Upstream** line shows the address it is using, and `access.log` records the reason (usually `ECONNREFUSED`). Leave `upstreamHost` / `upstreamPort` at empty / `0` so the address follows the running instance. Before 1.4.1 the desktop app was unusable this way: it starts its host with `--port 0`, the plugin read the *requested* `0` from `webStartup` instead of the port the OS bound on `webServer`, and fell back to 3080.
 - **Two DSH apps sharing one `$DSH_HOME`** read the same profile and fight over one port. Switch "Enabled" off in one of them, or give each its own port.
 

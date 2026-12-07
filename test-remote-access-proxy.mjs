@@ -174,7 +174,7 @@ function createMockDsh() {
  * actually bound (undefined until `listen` returns), and `active: false` mimics
  * a fiber that has not reached ACTIVE, where the strict `ctx.get` sees nothing.
  */
-function createCtx(initial, connection, { webStartup, webServer, documentPath } = {}) {
+function createCtx(initial, connection, { webStartup, webServer, documentPath, deferAuthentication } = {}) {
   const state = { ...initial }
   const refs = {}
   for (const field of Object.keys(state)) refs[field] = { get: () => state[field] }
@@ -239,7 +239,11 @@ function createCtx(initial, connection, { webStartup, webServer, documentPath } 
     inject(deps, callback) {
       injected.push([...deps])
       if (deps.includes("settings")) callback({ settings: settingsStub, effect: (fn) => { fn() } })
-      if (deps.includes("connection.authentication") && connection.authentication !== undefined) callback({ ...ctx, connection })
+      if (deps.includes("connection.authentication") && connection.authentication !== undefined) {
+        // Real DSH may resolve the optional injection after the server starts.
+        if (deferAuthentication) setTimeout(() => callback({ ...ctx, connection }), 50)
+        else callback({ ...ctx, connection })
+      }
     },
     on(event, fn) {
       const list = handlers.get(event) ?? []
@@ -1085,6 +1089,18 @@ async function main() {
   pr = await httpReq(providerPort, { path: "/provider-entry/" })
   check("provider hot replacement serves the same entry with a fresh private credential", pr.status === 200 && internalCookie !== savedCookie && !admitted({ cookie: savedCookie }) && providers.size === 1)
   check("private bridge credential is absent from access logs", !readFileSync(REAL_LOG, "utf8").includes(internalCookie) && !readFileSync(REAL_LOG, "utf8").includes(savedCookie))
+  providerCtx._disposeAll()
+  await sleep(50)
+  // DSH 0.2.3 removed connection.authenticatedUrl (#8266). When the provider
+  // injection resolves after the listener starts, the cookie warm-up must not
+  // log a misleading launch-token warning.
+  const logBefore = readFileSync(REAL_LOG, "utf8").length
+  providerCtx = createCtx(providerState, providerConnection, { deferAuthentication: true })
+  plugin.apply(providerCtx, providerCtx._refs)
+  await sleep(200)
+  pr = await httpReq(providerPort, { path: "/provider-entry/" })
+  check("late provider injection still serves the entry", pr.status === 200 && pr.body.includes("provider index ok"), String(pr.status))
+  check("provider-only host logs no launch-token warning", !readFileSync(REAL_LOG, "utf8").slice(logBefore).includes("launch token unavailable"))
   providerCtx._disposeAll()
   providerHost.closeAllConnections()
   await new Promise((resolve) => providerHost.close(resolve))

@@ -82,6 +82,7 @@ openssl pkcs12 -export -inkey key.pem -in cert.pem -out dsh-proxy.pfx -passout p
 - **远程设备完全连不上**（连接被重置）：它的地址不在白名单里。配置页会显示被拒绝的地址，把它加进去，或点「只允许局域网和 VPN」。
 - **远程打开显示 `forbidden`**：随机路径不对。重新打开完整的入口地址。
 - **升级 DSH 后只显示纯文本 `unauthorized`**：将本插件更新到 1.5.3 或更高版本。DSH 0.2.2 桌面端已改用 provider 认证，旧版插件只支持 launch token 交换。
+- **DSH 0.2.3-alpha 上每次启动 `access.log` 都有 `launch token unavailable`**：无害，1.5.6 已修复。DSH 0.2.3 移除了 `connection.authenticatedUrl()`，会话由 provider 认证承载，1.5.6 不再调用这个已移除的方法。
 - **页面只有一行纯文本 `bad gateway`**：代理连不上上游 DSH。状态卡的「上游」一行显示它正在用的地址，`access.log` 里记着原因（通常是 `ECONNREFUSED`）。把 `upstreamHost` / `upstreamPort` 留空 / `0`，让地址自动跟随当前实例。1.4.1 之前的桌面端必然踩这个坑：桌面启动器传的是 `--port 0`，而插件读的是 `webStartup` 上那个**请求值** `0`，没读 `webServer` 实际绑定的端口，于是掉到 3080。
 - **两个 DSH 共用一个 `$DSH_HOME`**：它们读同一份 profile，会抢同一个端口。在其中一个的配置页关掉「启用」，或者给两边设不同的端口。
 

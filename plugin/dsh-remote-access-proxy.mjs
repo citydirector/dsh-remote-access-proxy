@@ -1045,11 +1045,24 @@ export function apply(ctx, config) {
     }, "dsh-remote-access-proxy: authentication bridge")
   })
 
-  /** The launch token on older hosts without provider-based authentication. */
+  /**
+   * The launch token on older hosts without provider-based authentication.
+   * DSH removed `connection.authenticatedUrl()` (deepseek-harness #8266); on
+   * those hosts the provider bridge above carries authentication, so a missing
+   * method is the expected case and stays silent. Only a present method that
+   * fails is worth a log line.
+   */
   function launchToken(host, port) {
+    let connection
+    try {
+      connection = ctx.connection
+    } catch {
+      return undefined
+    }
+    if (typeof connection?.authenticatedUrl !== "function") return undefined
     try {
       const base = `http://${host}:${port}`
-      return new URL(ctx.connection.authenticatedUrl(base)).searchParams.get("token") || undefined
+      return new URL(connection.authenticatedUrl(base)).searchParams.get("token") || undefined
     } catch (err) {
       log(`launch token unavailable (${err.message})`)
       return undefined
