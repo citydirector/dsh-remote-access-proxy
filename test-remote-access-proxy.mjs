@@ -953,6 +953,93 @@ async function main() {
       && !clientSource.includes("entry.spec.kind")
       && clientSource.includes('"' + plugin.STATUS_ROUTE.slice(1) + '"'),
   )
+  {
+    // Render the page against stub primitives: a tree under every field, sizes that
+    // follow the host font size, and text that switches with <html lang> without a reload.
+    let pageLang = "zh-CN"
+    let onLangChange
+    const pageRegs = []
+    let pageCard
+    let loaded
+    const node = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) })
+    const stubReact = { createElement: node, useState: (value) => [value, () => {}], useEffect() {}, useRef: () => ({ current: null }) }
+    const hostControl = () => { const control = () => null; control.hostControl = true; return control }
+    const stubPrimitives = {
+      Button: hostControl(), SettingsForm: hostControl(), SettingsValueField: hostControl(), StateDot: hostControl(), Switch: hostControl(), Tag: hostControl(),
+      SettingsFormModel: class { shell() { return {} } field() { return {} } bind() { return {} } actions() { return {} } dispose() {} },
+      settingsNumberField: (field) => ({ field }), settingsTextField: (field) => ({ field }), writeClipboard() {},
+    }
+    vm.runInNewContext(clientSource, {
+      window: { __ModuleLoader__: { load: (entry) => { loaded = entry } } },
+      document: { documentElement: { get lang() { return pageLang } } },
+      navigator: { language: "en" },
+      crypto: { getRandomValues: (bytes) => bytes },
+      fetch() {},
+      MutationObserver: class { constructor(callback) { onLangChange = callback } observe() {} disconnect() {} },
+      setTimeout,
+      clearTimeout,
+    })
+    const pageModule = loaded.factory((name) => (name === "react" ? stubReact : stubPrimitives))
+    pageModule.apply({
+      slots: { inject: (_name, register) => register(), register: (options, component) => { pageRegs.push(options); pageCard = component; return () => {} } },
+      configForms: { get: () => ({}), whileServed: (_namespaces, register) => register() },
+      effect: (fn) => { fn() },
+    })
+    const sectionLabel = () => pageRegs.filter((entry) => entry.name === "settings.section").at(-1).label()
+    const before = pageRegs.length
+    pageLang = "en-US"
+    onLangChange()
+    check(
+      "a language change registers the page entries again with the new label",
+      pageRegs.length > before && sectionLabel() === "Remote access",
+      String(pageRegs.length),
+    )
+    const expand = (item) => {
+      if (item === null || typeof item !== "object") return item
+      if (typeof item.type === "function" && !item.type.hostControl) return expand(item.type({ ...item.props, children: item.children }))
+      return { type: item.type, props: item.props, children: item.children.map(expand) }
+    }
+    const walk = (item, visit) => { if (item !== null && typeof item === "object") { visit(item); item.children.forEach((child) => walk(child, visit)) } }
+    const renderPage = (lang) => {
+      pageLang = lang
+      const state = { writable: true, saving: false }
+      for (const name of ["enabled", "listenPort", "allowFrom", "secretPath", "password", "tlsEnabled", "tlsPfxPath", "tlsPassphrase", "upstreamHost", "upstreamPort", "logMaxBytes", "logKeep"]) state[name] = { text: "", overridden: false, invalid: false }
+      const tree = expand(pageCard({ view: "page", useRapCard: () => state, edit() {}, resetField() {}, save() {}, discard() {} }))
+      const found = { details: 0, adviceLast: 0, lists: 0, summaries: new Set(), css: "", fontSizes: [], labels: [] }
+      walk(tree, (item) => {
+        if (typeof item.type === "string") {
+          if (item.props.style && item.props.style.fontSize !== undefined) found.fontSizes.push(String(item.props.style.fontSize))
+          if (item.type === "style") found.css += item.children.join("")
+          if (item.type === "ul" && /-tree$/.test(item.props.className || "")) found.lists += 1
+          if (item.type === "summary") found.summaries.add(item.children[0])
+          if (item.type === "details") {
+            found.details += 1
+            const last = item.children[1].children.at(-1)
+            if (/^(建议|Advice)$/.test(last.children[0].children[0])) found.adviceLast += 1
+          }
+        }
+        if (item.props && item.props.label) found.labels.push(item.props.label)
+      })
+      return found
+    }
+    const zh = renderPage("zh-CN")
+    const en = renderPage("en-US")
+    check(
+      "the page draws every field help as a collapsed tree that ends with the advice",
+      zh.details === 12 && en.details === 12 && zh.adviceLast === 12 && en.adviceLast === 12 && zh.lists > 12
+        && [...zh.summaries].join() === "说明与建议" && [...en.summaries].join() === "Details and advice",
+      JSON.stringify({ zh: zh.details, en: en.details }),
+    )
+    check(
+      "every size follows the host font size (no fixed font-size in px)",
+      zh.fontSizes.length > 0 && zh.fontSizes.every((size) => /var\(--dsh-/.test(size)) && !/font-size\s*:\s*\d+px/.test(zh.css) && /\.dsh-remote-access-proxy-tree/.test(zh.css),
+      zh.fontSizes.join(" | "),
+    )
+    check(
+      "visible text switches with the page language",
+      zh.labels.includes("监听端口") && en.labels.includes("Listen port") && !en.labels.includes("监听端口"),
+    )
+  }
   const upMock = await createMockDsh()
   const upRoutes = new Map()
   const upConnection = {

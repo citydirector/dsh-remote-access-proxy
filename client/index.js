@@ -21,6 +21,12 @@
  * and restarts the embedded server without remounting the plugin.
  *
  * Updates are managed by the DSH Plugins page through npm.
+ *
+ * Every size the page draws follows the host conversation font size (CSS variables
+ * on <body>, see F). Each setting shows a one-line hint for its current value and a
+ * collapsed "Details and advice" tree (HELP) written against the host plugin. All
+ * visible text is picked per render from <html lang>; the page entries are registered
+ * again when that attribute changes, because the Settings label is held by the entry.
  */
 window.__ModuleLoader__.load({
   id: "dsh-remote-access-proxy",
@@ -81,19 +87,21 @@ window.__ModuleLoader__.load({
         presetPrivate: "只允许局域网和 VPN",
         presetAny: "允许任何地址",
         fields: {
-          enabled: ["启用", "关闭后代理停止监听"],
-          listenPort: ["监听端口", "1–65535，默认 13337；代理在本机所有网卡上监听"],
-          allowFrom: ["允许的来源地址", "客户端的 IP、网段或范围，用逗号分隔，例如 192.168.1.0/24, 100.64.0.0/10, 10.0.0.5-10.0.0.9；留空 = 不限制"],
-          secretPath: ["随机路径", "入口 = <地址>:<端口>/<随机路径>/；4–32 位字母、数字、- 或 _"],
-          password: ["访问密码", "留空 = 不需要密码；修改后所有设备需要重新登录"],
-          tlsEnabled: ["启用 TLS", "开：https（浏览器需接受一次自签证书）；关：明文 http"],
-          tlsPfxPath: ["证书文件 (.pfx)", "启用 TLS 时必填；相对路径相对于 DSH 的工作目录"],
-          tlsPassphrase: ["证书口令", "导出 pfx 时设置的口令，没有就留空"],
-          upstreamHost: ["上游主机", "留空 = 自动跟随当前 DSH 实例"],
-          upstreamPort: ["上游端口", "0 = 自动（读当前实例实际绑定的端口）"],
-          logMaxBytes: ["日志上限（字节）", "access.log 超过此大小即轮转；0 = 不轮转"],
-          logKeep: ["日志保留份数", "保留 access.log.1…N；0 = 不留历史"],
+          enabled: "启用",
+          listenPort: "监听端口",
+          allowFrom: "允许的来源地址",
+          secretPath: "随机路径",
+          password: "访问密码",
+          tlsEnabled: "启用 TLS",
+          tlsPfxPath: "证书文件 (.pfx)",
+          tlsPassphrase: "证书口令",
+          upstreamHost: "上游主机",
+          upstreamPort: "上游端口",
+          logMaxBytes: "日志上限（字节）",
+          logKeep: "日志保留份数",
         },
+        more: "说明与建议",
+        lang: "zh",
         auto: "自动",
         form: {
           unavailable: "配置暂不可用（宿主未提供该命名空间）",
@@ -147,19 +155,21 @@ window.__ModuleLoader__.load({
         presetPrivate: "LAN and VPN only",
         presetAny: "Allow any address",
         fields: {
-          enabled: ["Enabled", "Turn off to stop listening"],
-          listenPort: ["Listen port", "1–65535, default 13337; the proxy listens on every interface of this machine"],
-          allowFrom: ["Allowed client addresses", "Client IPs, CIDR blocks or ranges, comma-separated, e.g. 192.168.1.0/24, 100.64.0.0/10, 10.0.0.5-10.0.0.9; empty = anyone"],
-          secretPath: ["Secret path", "Entry = <address>:<port>/<secret path>/; 4–32 letters, digits, - or _"],
-          password: ["Access password", "Empty = no password; changing it signs every device out"],
-          tlsEnabled: ["Enable TLS", "On: https (accept the self-signed certificate once); off: plain http"],
-          tlsPfxPath: ["Certificate (.pfx)", "Required with TLS; relative paths resolve from DSH's working directory"],
-          tlsPassphrase: ["Certificate passphrase", "The passphrase set when exporting the pfx; leave empty if none"],
-          upstreamHost: ["Upstream host", "Empty = follow the running DSH instance"],
-          upstreamPort: ["Upstream port", "0 = automatic (reads the port the running instance actually bound)"],
-          logMaxBytes: ["Log size cap (bytes)", "Rotate access.log past this size; 0 = never rotate"],
-          logKeep: ["Rotated logs kept", "Keep access.log.1…N; 0 = keep no history"],
+          enabled: "Enabled",
+          listenPort: "Listen port",
+          allowFrom: "Allowed client addresses",
+          secretPath: "Secret path",
+          password: "Access password",
+          tlsEnabled: "Enable TLS",
+          tlsPfxPath: "Certificate (.pfx)",
+          tlsPassphrase: "Certificate passphrase",
+          upstreamHost: "Upstream host",
+          upstreamPort: "Upstream port",
+          logMaxBytes: "Log size cap (bytes)",
+          logKeep: "Rotated logs kept",
         },
+        more: "Details and advice",
+        lang: "en",
         auto: "automatic",
         form: {
           unavailable: "Configuration unavailable (the Host does not serve this namespace)",
@@ -190,6 +200,298 @@ window.__ModuleLoader__.load({
     function copy() {
       const lang = (document.documentElement.lang || navigator.language || "en").toLowerCase();
       return lang.startsWith("zh") ? COPY.zh : COPY.en;
+    }
+
+    // ---- sizes and the details tree ----------------------------------------
+    /**
+     * Type sizes follow the host conversation font size (--dsh-content-font-size, set on
+     * <body> from Settings). The secondary and code sizes are the host derived tokens;
+     * the fallbacks are the host defaults. Host controls (Switch, SettingsValueField)
+     * keep their own sizes.
+     */
+    const F = {
+      body: "var(--dsh-content-font-size, 14px)",
+      small: "var(--dsh-content-font-size-secondary, 13px)",
+      tiny: "calc(var(--dsh-content-font-size-secondary, 13px) - 1px)",
+      title: "calc(var(--dsh-content-font-size, 14px) + 1px)",
+      code: "var(--dsh-code-font-size, 12px)",
+    };
+    const RULE = "var(--dsw-alias-border-l2, color-mix(in srgb, CanvasText 20%, transparent))";
+    const BRANCH = "var(--dsw-alias-label-primary, CanvasText)";
+    /**
+     * The details are drawn like the output of the tree command: each line hangs off a
+     * vertical rule with a short connector, the last child rule stops at its own line.
+     * Pseudo-elements cannot be inline styles, so the rules live in one scoped stylesheet
+     * rendered with the page and removed with it.
+     */
+    const TREE_CLASS = "dsh-remote-access-proxy-tree";
+    const TREE_CSS = [
+      "." + TREE_CLASS + "{list-style:none;margin:6px 0 2px;padding:0;line-height:1.6}",
+      "." + TREE_CLASS + " ." + TREE_CLASS + "{margin:0}",
+      "." + TREE_CLASS + " li{position:relative;padding-left:1.3em}",
+      "." + TREE_CLASS + " li::before{content:'';position:absolute;left:.35em;top:0;bottom:0;border-left:1px solid " + RULE + "}",
+      "." + TREE_CLASS + " li:last-child::before{bottom:auto;height:.8em}",
+      "." + TREE_CLASS + " li::after{content:'';position:absolute;left:.35em;top:.8em;width:.65em;border-top:1px solid " + RULE + "}",
+      "." + TREE_CLASS + " [data-branch]{color:" + BRANCH + ";font-weight:600}",
+    ].join("");
+
+    /**
+     * Long help per field, one tree per language. A node is a line of text, or
+     * [heading, children]. Top-level branches in order, only those that apply: What it
+     * does, Values, terms, Related, Not affected, Advice (required, last). At most two
+     * levels of branches. Written against plugin/dsh-remote-access-proxy.mjs.
+     * @typedef {string | readonly [heading: string, children: readonly HelpNode[]]} HelpNode
+     */
+    const HELP = {
+      enabled: {
+        zh: [
+          ["作用", ["总开关：决定代理是否监听。"]],
+          ["取值", ["开：代理按下面的设置监听，并转发到 DSH。", "关：代理停止监听，状态显示「已关闭」；其余设置都保留。"]],
+          ["例外", ["状态路由走 DSH 自己的 /api，不经过代理，所以关闭后本页仍能读状态、改设置。"]],
+          ["建议", ["不需要远程访问时关掉它，不要让端口一直开着。"]],
+        ],
+        en: [
+          ["What it does", ["Master switch: decides whether the proxy listens."]],
+          ["Values", ["On: the proxy listens with the settings below and forwards to DSH.", "Off: the proxy stops listening and the status reads Off; every other setting is kept."]],
+          ["Not affected", ["The status route runs on the DSH own /api, not through the proxy, so this page still reads the status and edits settings while it is off."]],
+          ["Advice", ["Turn it off when you do not need remote access instead of leaving the port open."]],
+        ],
+      },
+      listenPort: {
+        zh: [
+          ["作用", ["代理监听的端口，入口地址里的 :端口 就是它。"]],
+          ["取值", ["1–65535 的整数，默认 13337。", "代理在本机所有网卡上监听（先 IPv6 的 ::，不支持时用 IPv4 的 0.0.0.0）。", "不是这个范围的整数：不启动，状态里会说明。"]],
+          ["关联", ["端口对所有网卡开放，谁能连由「允许的来源地址」决定。", "端口被占用时状态会提示；代理会先重试几次，旧实例刚退出时通常能自己恢复。"]],
+          ["例外", ["没有权限监听的端口（常见于 1024 以下）：状态提示换一个 1024 以上的端口。"]],
+          ["建议", ["一般保持默认。冲突时换一个 1024 以上的端口；两个 DSH 共用同一个 profile 也会抢同一个端口。"]],
+        ],
+        en: [
+          ["What it does", ["The port the proxy listens on; it is the :port in the entry addresses."]],
+          ["Values", ["An integer from 1 to 65535, default 13337.", "The proxy listens on every interface of this machine (IPv6 :: first, IPv4 0.0.0.0 when that is not supported).", "Anything else: the proxy does not start and the status says why."]],
+          ["Related", ["The port is open on every interface; Allowed client addresses decides who may connect.", "When the port is busy the status says so; the proxy retries a few times first, so a replaced instance usually recovers by itself."]],
+          ["Not affected", ["A port the system does not let you use (often below 1024): the status asks for a port above 1024."]],
+          ["Advice", ["Keep the default. On a conflict pick a port above 1024; two DSH apps sharing one profile also fight for the same port."]],
+        ],
+      },
+      allowFrom: {
+        zh: [
+          ["作用", ["决定哪些客户端地址能连上代理。名单外的连接在 TCP 层直接断开，早于 TLS 握手，扫描器什么也得不到。"]],
+          ["取值", [
+            "留空：不限制，任何地址都能连接。",
+            ["写法", ["可以写 IP、网段、范围，用逗号、空格、分号或换行分隔。", "例如 203.0.113.0/24、203.0.113.5-203.0.113.9（文档示例地址）。", "写法不对：不启动，状态里列出写错的条目。"]],
+          ]],
+          ["术语", ["网段（CIDR）：203.0.113.0/24 表示 203.0.113.0 到 203.0.113.255 整段。", "范围：203.0.113.5-203.0.113.9 表示这五个地址。"]],
+          ["关联", ["「只允许局域网和 VPN」填入私有局域网段、CGNAT/Tailscale 段、IPv6 ULA 和链路本地，填入后在输入框里能看到具体网段。", "「允许任何地址」清空这一项。", "状态面板的入口地址会把落在名单内的网卡排在前面，并显示最近一次被拒绝的地址。"]],
+          ["例外", ["本机（127.x 和 ::1）始终允许，所以本机的 HTTPS 反代也能连上。"]],
+          ["建议", ["只在局域网或 VPN 里用：点「只允许局域网和 VPN」。", "公网访问时尽量写具体来源地址，并设置访问密码。", "状态里出现「刚刚拒绝了某地址」而它是你的设备：把它加进来。"]],
+        ],
+        en: [
+          ["What it does", ["Decides which client addresses may connect. A connection outside the list is dropped at the TCP level, before any TLS handshake, so a scan learns nothing."]],
+          ["Values", [
+            "Empty: no restriction, anyone may connect.",
+            ["Format", ["IPs, CIDR blocks or ranges, separated by commas, spaces, semicolons or new lines.", "For example 203.0.113.0/24 or 203.0.113.5-203.0.113.9 (documentation addresses).", "A bad entry: the proxy does not start and the status lists the entries."]],
+          ]],
+          ["Terms", ["CIDR block: 203.0.113.0/24 is the whole range 203.0.113.0 to 203.0.113.255.", "Range: 203.0.113.5-203.0.113.9 is those five addresses."]],
+          ["Related", ["LAN and VPN only fills in the private LAN blocks, the CGNAT/Tailscale block, IPv6 ULA and link-local; the field then shows the exact blocks.", "Allow any address empties this field.", "The status panel lists the interfaces inside the list first and shows the last address that was turned away."]],
+          ["Not affected", ["This machine (127.x and ::1) is always allowed, so a local HTTPS reverse proxy can connect."]],
+          ["Advice", ["Only on a LAN or VPN: click LAN and VPN only.", "Over the internet, write specific source addresses and set an access password.", "If the status says an address was just turned away and it is your device, add it here."]],
+        ],
+      },
+      secretPath: {
+        zh: [
+          ["作用", ["入口地址里的一段随机路径，是第一道门：只有带这段路径的请求才会被转发到 DSH；其它路径除非带有已登录设备的 cookie，一律返回 403。"]],
+          ["取值", ["入口 = <地址>:<端口>/<随机路径>/。", "4–32 位字母、数字、- 或 _；不符合：不启动，状态里会说明。", "留空：首次启动时自动生成 12 位并写进配置。"]],
+          ["关联", ["登录 cookie 的签名包含随机路径，所以改它会让所有已记住的设备重新登录。", "「重新生成入口路径」同时换随机路径和服务端密钥：保存后旧地址失效，所有设备都需要用新地址重新进入。"]],
+          ["建议", ["把它当密码对待，别发到公开的地方。", "地址泄露时用「重新生成入口路径」；要更稳，再设访问密码。"]],
+        ],
+        en: [
+          ["What it does", ["A random path in the entry address and the first gate: only requests that carry it are forwarded to DSH; any other path gets 403 unless the request has a signed-in device cookie."]],
+          ["Values", ["Entry = <address>:<port>/<secret path>/.", "4 to 32 letters, digits, - or _; anything else: the proxy does not start and the status says why.", "Empty: 12 characters are generated at first start and written to the configuration."]],
+          ["Related", ["The sign-in cookie signature covers the path, so changing it signs every remembered device out.", "Regenerate the entry path changes the path and the server secret together: after saving, the old address stops working and every device re-enters with the new one."]],
+          ["Advice", ["Treat it like a password and do not post it anywhere public.", "If the address leaks, use Regenerate the entry path; for more safety also set an access password."]],
+        ],
+      },
+      password: {
+        zh: [
+          ["作用", ["访问密码。设了之后，新设备打开入口地址先看到登录页，输入密码才进入 DSH。"]],
+          ["取值", ["留空：不需要密码，知道随机路径就能进入。", "最长 256 个字符；更长则不启动。", "修改后所有设备需要重新登录。"]],
+          ["关联", ["登录成功后设备被记住 30 天，每次打开页面都会续期。", "同一来源地址 5 分钟内输错 5 次会被锁定，过几分钟再试。", "登录 cookie 的签名包含密码，改密码就是让所有设备下线。"]],
+          ["建议", ["经公网访问时一定要设。", "没开 TLS 时密码以明文 http 传输，只在 VPN 或可信局域网里这样用。"]],
+        ],
+        en: [
+          ["What it does", ["The access password. Once set, a new device that opens the entry address sees a sign-in page first and gets into DSH only with the password."]],
+          ["Values", ["Empty: no password, the secret path alone opens the site.", "At most 256 characters; longer and the proxy does not start.", "Changing it signs every device out."]],
+          ["Related", ["A signed-in device is remembered for 30 days and renewed on every page load.", "Five wrong attempts from one address within 5 minutes lock it out; try again a few minutes later.", "The cookie signature covers the password, so changing it signs every device out."]],
+          ["Advice", ["Always set it when the proxy is reachable from the internet.", "Without TLS the password travels in plain http: do that only on a VPN or a trusted LAN."]],
+        ],
+      },
+      tlsEnabled: {
+        zh: [
+          ["作用", ["让代理用 https 而不是 http 提供服务。", "源码注释的原因：浏览器只在安全上下文里提供 crypto.randomUUID，纯 http 的远程访问会让网页客户端出问题。"]],
+          ["取值", ["开：https（浏览器需接受一次自签证书）。", "关：明文 http。"]],
+          ["关联", ["开启必须填「证书文件 (.pfx)」，否则不启动。", "证书读不出来也不启动：检查路径和「证书口令」。", "开启后登录 cookie 带 Secure 标记。"]],
+          ["例外", ["放在 HTTPS 反代后面时可以不开；本机连接始终允许。"]],
+          ["建议", ["公网访问请开 TLS，或放在 HTTPS 反代后面。", "只有 VPN、家庭局域网这类可信网络才用明文。"]],
+        ],
+        en: [
+          ["What it does", ["Serves the proxy over https instead of http.", "The reason given in the source: browsers offer crypto.randomUUID only in a secure context, so plain-http remote access breaks the web client."]],
+          ["Values", ["On: https (accept the self-signed certificate once).", "Off: plain http."]],
+          ["Related", ["Turning it on needs a Certificate (.pfx); without one the proxy does not start.", "A certificate that cannot be loaded also stops it: check the path and the passphrase.", "With TLS the sign-in cookie carries the Secure flag."]],
+          ["Not affected", ["Behind an HTTPS reverse proxy you can leave it off; this machine is always allowed."]],
+          ["Advice", ["Over the internet turn TLS on or put an HTTPS reverse proxy in front.", "Use plain http only on a trusted network such as a VPN or a home LAN."]],
+        ],
+      },
+      tlsPfxPath: {
+        zh: [
+          ["作用", ["TLS 用的证书文件（.pfx，内含私钥）。"]],
+          ["取值", ["启用 TLS 时必填；相对路径相对于 DSH 的工作目录。", "读不出来：不启动，状态提示检查证书路径和口令。"]],
+          ["例外", ["没有启用 TLS 时不会读这个文件。"]],
+          ["建议", ["写绝对路径，免得工作目录变化后找不到。"]],
+        ],
+        en: [
+          ["What it does", ["The certificate file TLS uses (.pfx, private key included)."]],
+          ["Values", ["Required with TLS; relative paths resolve from the DSH working directory.", "If it cannot be loaded the proxy does not start and the status asks you to check the path and passphrase."]],
+          ["Not affected", ["The file is not read while TLS is off."]],
+          ["Advice", ["Use an absolute path so a changed working directory cannot lose it."]],
+        ],
+      },
+      tlsPassphrase: {
+        zh: [
+          ["作用", ["打开 .pfx 证书用的口令。"]],
+          ["取值", ["导出 pfx 时设置的口令，没有就留空。"]],
+          ["例外", ["没有启用 TLS 时不使用。"]],
+          ["建议", ["口令保存在 profile 的配置里，不要复用其它重要口令。"]],
+        ],
+        en: [
+          ["What it does", ["The passphrase that opens the .pfx certificate."]],
+          ["Values", ["The passphrase set when exporting the pfx; leave it empty if there is none."]],
+          ["Not affected", ["Not used while TLS is off."]],
+          ["Advice", ["It is stored in the profile configuration, so do not reuse an important passphrase."]],
+        ],
+      },
+      upstreamHost: {
+        zh: [
+          ["作用", ["代理把请求转发到哪个主机，也就是 DSH 网页服务所在的主机。"]],
+          ["取值", ["留空：自动跟随当前 DSH 实例。", "自动时先读正在运行的网页服务，再读启动参数，最后回退 127.0.0.1；0.0.0.0 和 :: 这类监听地址会换成 127.0.0.1。"]],
+          ["关联", ["和「上游端口」配合：任何一项留空（端口为 0）就按自动处理，每个请求都重新读取实际地址。"]],
+          ["建议", ["一般留空；只有 DSH 的网页服务不在本机默认地址时才填。"]],
+        ],
+        en: [
+          ["What it does", ["The host the proxy forwards requests to: the host of the DSH web service."]],
+          ["Values", ["Empty: follow the running DSH instance.", "Automatic means the running web service first, then the startup arguments, then 127.0.0.1; a bind address such as 0.0.0.0 or :: becomes 127.0.0.1."]],
+          ["Related", ["Works with Upstream port: if either is left empty (port 0) the address is automatic and re-read on every request."]],
+          ["Advice", ["Leave it empty; fill it only when the DSH web service is not at the default address on this machine."]],
+        ],
+      },
+      upstreamPort: {
+        zh: [
+          ["作用", ["代理把请求转发到哪个端口，也就是 DSH 网页服务的端口。"]],
+          ["取值", ["0 = 自动：读当前实例实际绑定的端口。", "桌面版用 --port 0 启动，真正的端口只有运行后才知道，所以自动值每个请求都会重新读。", "实在读不到时回退 3080。"]],
+          ["关联", ["和「上游主机」配合，两项都填了才是固定地址。"]],
+          ["建议", ["保持 0。"]],
+        ],
+        en: [
+          ["What it does", ["The port the proxy forwards requests to: the port of the DSH web service."]],
+          ["Values", ["0 = automatic: read the port the running instance actually bound.", "The desktop app starts with --port 0, so the real port is known only at run time; the automatic value is re-read on every request.", "When nothing can be read it falls back to 3080."]],
+          ["Related", ["Works with Upstream host; the address is fixed only when both are set."]],
+          ["Advice", ["Keep 0."]],
+        ],
+      },
+      logMaxBytes: {
+        zh: [
+          ["作用", ["access.log 放在插件文件旁，记录入口、登录、拒绝等事件；超过这个大小就轮转。"]],
+          ["取值", ["单位是字节，默认 1048576（1 MiB）。", "0 = 不轮转，文件一直增长。"]],
+          ["关联", ["轮转后留几份由「日志保留份数」决定。"]],
+          ["建议", ["保持默认；想留更长的历史，调大保留份数，不要取消上限。"]],
+        ],
+        en: [
+          ["What it does", ["access.log sits beside the plugin file and records entries, sign-ins, refusals and so on; it rotates once it passes this size."]],
+          ["Values", ["In bytes, default 1048576 (1 MiB).", "0 = never rotate; the file keeps growing."]],
+          ["Related", ["How many rotated files remain is set by Rotated logs kept."]],
+          ["Advice", ["Keep the default; for a longer history raise the number of files kept instead of removing the cap."]],
+        ],
+      },
+      logKeep: {
+        zh: [
+          ["作用", ["日志轮转后保留多少份旧文件。"]],
+          ["取值", ["保留 access.log.1…N，默认 3 份。", "0 = 不留历史：轮转时直接清空 access.log。"]],
+          ["关联", ["和「日志上限（字节）」配合：上限为 0 时不轮转，这一项也就用不上。"]],
+          ["建议", ["磁盘紧张就调小，需要追溯较久的访问记录就调大。"]],
+        ],
+        en: [
+          ["What it does", ["How many older log files are kept after a rotation."]],
+          ["Values", ["Keeps access.log.1…N, default 3.", "0 = keep no history: the log is emptied on rotation."]],
+          ["Related", ["Works with Log size cap: with the cap at 0 nothing rotates and this setting is unused."]],
+          ["Advice", ["Lower it when disk space is tight, raise it when you need older access records."]],
+        ],
+      },
+    };
+
+    /** A number from field text: the fallback when empty, undefined when it is not a number. */
+    function num(text, fallback) {
+      const s = String(text == null ? "" : text).trim();
+      if (s === "") return fallback;
+      const n = Number(s);
+      return Number.isFinite(n) ? n : undefined;
+    }
+    /** The one-line hint for the current value of a field: what that value does. */
+    const HINTS = {
+      enabled: (v, zh) => (v === "true" ? (zh ? "代理按下面的设置监听。" : "The proxy listens with the settings below.") : (zh ? "已关闭：代理不监听，远程设备连不上。" : "Off: the proxy does not listen, so remote devices cannot connect.")),
+      listenPort: (v, zh) => {
+        const n = num(v, 13337);
+        if (n === undefined) return zh ? "1–65535 的整数，默认 13337。" : "An integer from 1 to 65535, default 13337.";
+        return zh ? "在本机所有网卡的 " + n + " 端口监听。" : "Listens on port " + n + " of every interface of this machine.";
+      },
+      allowFrom: (v, zh) => {
+        const n = v.split(/[\s,;]+/).filter(Boolean).length;
+        if (n === 0) return zh ? "留空：任何地址都能连接。" : "Empty: anyone may connect.";
+        return zh ? "只有名单里的 " + n + " 项地址能连接，其余直接断开；本机始终允许。" : "Only the " + n + " listed entries may connect, others are dropped; this machine is always allowed.";
+      },
+      secretPath: (v, zh) => (v.trim() === "" ? (zh ? "留空：首次启动时自动生成。" : "Empty: generated at first start.") : (zh ? "入口路径是 /" + v.trim() + "/。" : "The entry path is /" + v.trim() + "/.")),
+      password: (v, zh) => (v === "" ? (zh ? "留空：知道随机路径就能进入。" : "Empty: the secret path alone opens the site.") : (zh ? "新设备要先输入密码，登录后记住 30 天。" : "New devices must enter the password; a signed-in device is remembered for 30 days.")),
+      tlsEnabled: (v, zh) => (v === "true" ? (zh ? "https：浏览器需接受一次自签证书。" : "https: accept the self-signed certificate once.") : (zh ? "明文 http。" : "Plain http.")),
+      tlsPfxPath: (v, zh) => (v.trim() === "" ? (zh ? "启用 TLS 时必填。" : "Required with TLS.") : (zh ? "相对路径相对于 DSH 的工作目录。" : "Relative paths resolve from the DSH working directory.")),
+      tlsPassphrase: (v, zh) => (v === "" ? (zh ? "证书没有口令就留空。" : "Leave empty if the certificate has no passphrase.") : (zh ? "导出 pfx 时设置的口令。" : "The passphrase set when exporting the pfx.")),
+      upstreamHost: (v, zh) => (v.trim() === "" ? (zh ? "留空：自动跟随当前 DSH 实例。" : "Empty: follow the running DSH instance.") : (zh ? "转发到主机 " + v.trim() + "。" : "Forwards to host " + v.trim() + ".")),
+      upstreamPort: (v, zh) => {
+        const n = num(v, 0);
+        if (n === undefined) return zh ? "0 = 自动，或填一个端口。" : "0 = automatic, or enter a port.";
+        if (n === 0) return zh ? "0 = 自动：读当前实例实际绑定的端口。" : "0 = automatic: reads the port the running instance actually bound.";
+        return zh ? "转发到端口 " + n + "。" : "Forwards to port " + n + ".";
+      },
+      logMaxBytes: (v, zh) => {
+        const n = num(v, 1048576);
+        if (n === undefined) return zh ? "字节数；0 = 不轮转。" : "A number of bytes; 0 = never rotate.";
+        if (n === 0) return zh ? "0 = 不轮转，日志一直增长。" : "0 = never rotate; the log keeps growing.";
+        return zh ? "access.log 超过 " + n + " 字节就轮转。" : "access.log rotates once it passes " + n + " bytes.";
+      },
+      logKeep: (v, zh) => {
+        const n = num(v, 3);
+        if (n === undefined) return zh ? "份数；0 = 不留历史。" : "A number of files; 0 = keep no history.";
+        if (n === 0) return zh ? "0 = 不留历史，轮转时直接清空。" : "0 = keep no history; the log is emptied on rotation.";
+        return zh ? "保留 access.log.1…" + n + "。" : "Keeps access.log.1…" + n + ".";
+      },
+    };
+    /** Hint line for a field in the page language. */
+    function hintFor(name, text, t) {
+      const make = HINTS[name];
+      return make === undefined ? "" : make(String(text == null ? "" : text), t.lang === "zh");
+    }
+    /** One tree level: a line of text, or a branch with its own list. */
+    function helpTree(nodes, key) {
+      return h(
+        "ul",
+        { className: TREE_CLASS },
+        nodes.map((node, i) => (typeof node === "string"
+          ? h("li", { key: key + "-" + i }, node)
+          : h("li", { key: key + "-" + i }, h("span", { "data-branch": "" }, node[0]), helpTree(node[1], key + "-" + i)))),
+      );
+    }
+    /** The collapsed details under a field hint; null when a field has no help. */
+    function helpDetails(name, t) {
+      const help = HELP[name] && HELP[name][t.lang];
+      if (help === undefined || help.length === 0) return null;
+      return h("details", { key: "more", style: S.more, "data-setting-help": name }, h("summary", { style: S.summary }, t.more), helpTree(help, name));
     }
 
     // ---- field specs -------------------------------------------------------
@@ -307,23 +609,25 @@ window.__ModuleLoader__.load({
     // ---- UI ----------------------------------------------------------------
     const S = {
       panel: { display: "flex", flexDirection: "column", gap: 10, padding: 16, marginBottom: 24, borderRadius: 12, border: "0.5px solid var(--dsw-alias-border-l3)", background: "var(--dsw-alias-bg-layer-1)" },
-      statusLine: { display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 500, color: "var(--dsw-alias-label-primary)" },
-      reason: { margin: 0, fontSize: 13, lineHeight: "20px", color: "var(--dsw-alias-state-error-primary)", overflowWrap: "anywhere" },
-      label: { margin: "6px 0 0", fontSize: 12, fontWeight: 500, color: "var(--dsw-alias-label-secondary)" },
+      statusLine: { display: "flex", alignItems: "center", gap: 8, fontSize: F.body, fontWeight: 500, color: "var(--dsw-alias-label-primary)" },
+      reason: { margin: 0, fontSize: F.small, lineHeight: 1.5, color: "var(--dsw-alias-state-error-primary)", overflowWrap: "anywhere" },
+      label: { margin: "6px 0 0", fontSize: F.small, fontWeight: 500, color: "var(--dsw-alias-label-secondary)" },
       urlRow: { display: "flex", alignItems: "center", gap: 8 },
-      url: { flex: 1, minWidth: 0, padding: "6px 10px", borderRadius: 8, background: "var(--dsw-alias-bg-layer-3)", fontFamily: "var(--dsw-font-mono, ui-monospace, monospace)", fontSize: 13, color: "var(--dsw-alias-label-primary)", overflowWrap: "anywhere", userSelect: "all" },
-      note: { margin: 0, fontSize: 12, lineHeight: "18px", color: "var(--dsw-alias-label-tertiary)" },
-      warn: { margin: 0, fontSize: 12, lineHeight: "18px", color: "var(--dsw-alias-state-warn-label, var(--dsw-alias-label-secondary))" },
-      groupTitle: { margin: "20px 0 0", fontSize: 13, fontWeight: 600, color: "var(--dsw-alias-label-primary)" },
+      url: { flex: 1, minWidth: 0, padding: "6px 10px", borderRadius: 8, background: "var(--dsw-alias-bg-layer-3)", fontFamily: "var(--dsw-font-mono, ui-monospace, monospace)", fontSize: F.code, color: "var(--dsw-alias-label-primary)", overflowWrap: "anywhere", userSelect: "all" },
+      note: { margin: 0, fontSize: F.small, lineHeight: 1.5, color: "var(--dsw-alias-label-tertiary)" },
+      warn: { margin: 0, fontSize: F.small, lineHeight: 1.5, color: "var(--dsw-alias-state-warn-label, var(--dsw-alias-label-secondary))" },
+      groupTitle: { margin: "20px 0 0", fontSize: F.title, fontWeight: 600, color: "var(--dsw-alias-label-primary)" },
       field: { display: "flex", flexDirection: "column", gap: 6, padding: "12px 0", borderTop: "1px solid var(--dsw-alias-border-l2)" },
       head: { display: "flex", alignItems: "center", gap: 8 },
-      fieldLabel: { flex: 1, fontSize: 13, fontWeight: 500, color: "var(--dsw-alias-label-primary)" },
+      fieldLabel: { flex: 1, fontSize: F.body, fontWeight: 500, color: "var(--dsw-alias-label-primary)" },
       badges: { display: "inline-flex", alignItems: "center", gap: 8 },
-      reset: { cursor: "pointer", background: "none", border: 0, fontSize: 12, color: "var(--dsw-alias-label-secondary)" },
-      hint: { color: "var(--dsw-alias-label-tertiary)", fontSize: 12, margin: 0 },
+      reset: { cursor: "pointer", background: "none", border: 0, fontSize: F.small, color: "var(--dsw-alias-label-secondary)" },
+      hint: { color: "var(--dsw-alias-label-tertiary)", fontSize: F.small, lineHeight: 1.5, margin: 0 },
       regen: { display: "flex", alignItems: "center", gap: 10, padding: "10px 0 2px" },
-      ok: { margin: 0, fontSize: 13, lineHeight: "20px", color: "var(--dsw-alias-state-success-primary, var(--dsw-alias-label-primary))" },
-      pre: { margin: 0, maxHeight: 180, overflow: "auto", padding: "8px 10px", borderRadius: 8, background: "var(--dsw-alias-bg-layer-3)", fontFamily: "var(--dsw-font-mono, ui-monospace, monospace)", fontSize: 12, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--dsw-alias-label-secondary)" },
+      ok: { margin: 0, fontSize: F.small, lineHeight: 1.5, color: "var(--dsw-alias-state-success-primary, var(--dsw-alias-label-primary))" },
+      pre: { margin: 0, maxHeight: 180, overflow: "auto", padding: "8px 10px", borderRadius: 8, background: "var(--dsw-alias-bg-layer-3)", fontFamily: "var(--dsw-font-mono, ui-monospace, monospace)", fontSize: F.code, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--dsw-alias-label-secondary)" },
+      more: { margin: "2px 0 6px", fontSize: F.small, color: "var(--dsw-alias-label-secondary)" },
+      summary: { cursor: "pointer", color: "var(--dsw-alias-link, LinkText)", width: "fit-content" },
     };
 
     /** One entry address with its copy button. */
@@ -417,7 +721,7 @@ window.__ModuleLoader__.load({
 
     /** Boolean toggle row; the shared primitives ship no boolean field control. */
     function ToggleField(props) {
-      const { label, hint, state, disabled, onEdit, onReset, t } = props;
+      const { label, hint, more, state, disabled, onEdit, onReset, t } = props;
       return h(
         "div",
         { style: S.field },
@@ -441,6 +745,7 @@ window.__ModuleLoader__.load({
           }),
         ),
         hint ? h("p", { style: S.hint }, hint) : null,
+        more,
       );
     }
 
@@ -454,7 +759,9 @@ window.__ModuleLoader__.load({
       const field = (entry) => {
         const name = entry.spec.field;
         const fieldState = state[name] ?? { text: "", overridden: false, invalid: false };
-        const [label, hint] = t.fields[name];
+        const label = t.fields[name];
+        const hint = hintFor(name, fieldState.text, t);
+        const more = helpDetails(name, t);
         const shared = {
           key: name,
           id: "plugin-config-remote-access-" + name,
@@ -466,21 +773,20 @@ window.__ModuleLoader__.load({
           onReset: () => props.resetField(name),
           onEdit: (value) => props.edit(name, value),
         };
-        if (entry.kind === "boolean") return h(ToggleField, shared);
-        const input = h(ValueField, { ...shared, numeric: entry.kind === "number", placeholder: entry.auto ? t.auto : undefined });
-        if (entry.secret) return h("div", { key: name, "data-rap-secret": "" }, input);
-        if (!entry.presets) return input;
-        return h(
-          "div",
-          { key: name },
-          input,
-          h(
-            "div",
-            { style: S.regen },
-            h(Button, { variant: "outline", size: "sm", disabled: !state.writable, onClick: () => props.edit(name, PRIVATE_NETWORKS) }, t.presetPrivate),
-            h(Button, { variant: "ghost", size: "sm", disabled: !state.writable, onClick: () => props.edit(name, "") }, t.presetAny),
-          ),
-        );
+        if (entry.kind === "boolean") return h(ToggleField, { ...shared, more });
+        const input = h(ValueField, { ...shared, key: undefined, numeric: entry.kind === "number", placeholder: entry.auto ? t.auto : undefined });
+        const presets = entry.presets
+          ? h(
+              "div",
+              { key: "presets", style: S.regen },
+              h(Button, { variant: "outline", size: "sm", disabled: !state.writable, onClick: () => props.edit(name, PRIVATE_NETWORKS) }, t.presetPrivate),
+              h(Button, { variant: "ghost", size: "sm", disabled: !state.writable, onClick: () => props.edit(name, "") }, t.presetAny),
+            )
+          : null;
+        // The secret mask targets the input only; the details sit beside it in the same wrapper.
+        const wrapper = { key: name, "data-rap-field": name };
+        if (entry.secret) wrapper["data-rap-secret"] = "";
+        return h("div", wrapper, input, presets, more);
       };
       const body = [];
       for (const group of GROUPS) {
@@ -512,7 +818,7 @@ window.__ModuleLoader__.load({
       return h(
         "div",
         null,
-        h("style", null, SECRET_STYLE),
+        h("style", { key: "css" }, SECRET_STYLE + TREE_CSS),
         h(StatusPanel, { status, t }),
         h(SettingsForm, { labels: t.form, state, onSave: props.save, onDiscard: props.discard }, body),
       );
@@ -524,9 +830,13 @@ window.__ModuleLoader__.load({
     function apply(ctx) {
       const card = new RemoteAccessProxyCardController(ctx.configForms.get(NS));
       ctx.effect(() => () => card.dispose(), "dsh-remote-access-proxy: form subscription");
-      ctx.effect(
-        () =>
-          ctx.configForms.whileServed([NS], () => {
+      // The Settings label is held by the entry, so a language change registers the
+      // entries again; the page body re-reads the language on every render.
+      ctx.effect(() => {
+        let dispose = () => {};
+        const register = () => {
+          dispose();
+          dispose = ctx.configForms.whileServed([NS], () => {
             // The page the Plugins panel opens for this row.
             const rowPage = ctx.slots.inject("plugins.row.config", () =>
               ctx.slots.register(
@@ -553,9 +863,18 @@ window.__ModuleLoader__.load({
               // deployment never provided cannot break teardown.
               for (const dispose of [settingsSection, rowPage]) if (typeof dispose === "function") dispose();
             };
-          }),
-        "dsh-remote-access-proxy: configuration page",
-      );
+          });
+        };
+        register();
+        const Observer = globalThis.MutationObserver;
+        const root = globalThis.document && globalThis.document.documentElement;
+        const observer = Observer && root ? new Observer(register) : undefined;
+        if (observer) observer.observe(root, { attributes: true, attributeFilter: ["lang"] });
+        return () => {
+          if (observer) observer.disconnect();
+          dispose();
+        };
+      }, "dsh-remote-access-proxy: configuration page");
     }
 
     exports.apply = apply;
