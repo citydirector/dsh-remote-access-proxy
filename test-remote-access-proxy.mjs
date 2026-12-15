@@ -954,11 +954,12 @@ async function main() {
       && clientSource.includes('"' + plugin.STATUS_ROUTE.slice(1) + '"'),
   )
   {
-    // Credentials must carry the mask flag the page turns into data-rap-secret.
+    // Credentials must carry the mask flag the page turns into a password input.
     const secretOf = (field) => new RegExp('settingsTextField\\("' + field + '"\\)[^}]*secret: true').test(clientSource)
     check(
       "the access password and the TLS passphrase fields are masked",
-      secretOf("password") && secretOf("tlsPassphrase") && clientSource.includes('wrapper["data-rap-secret"]'),
+      secretOf("password") && secretOf("tlsPassphrase") && clientSource.includes('type: secret ? "password" : "text"')
+        && !clientSource.includes("data-rap-secret") && !clientSource.includes("text-security"),
     )
     check("non-credential text fields are not masked", !secretOf("tlsPfxPath") && !secretOf("secretPath"))
   }
@@ -974,7 +975,7 @@ async function main() {
     const stubReact = { createElement: node, useState: (value) => [value, () => {}], useEffect() {}, useRef: () => ({ current: null }) }
     const hostControl = () => { const control = () => null; control.hostControl = true; return control }
     const stubPrimitives = {
-      Button: hostControl(), SettingsForm: hostControl(), SettingsValueField: hostControl(), StateDot: hostControl(), Switch: hostControl(), Tag: hostControl(),
+      SettingsForm: hostControl(), StateDot: hostControl(), Switch: hostControl(),
       SettingsFormModel: class { shell() { return {} } field() { return {} } bind() { return {} } actions() { return {} } dispose() {} },
       settingsNumberField: (field) => ({ field }), settingsTextField: (field) => ({ field }), writeClipboard() {},
     }
@@ -1009,15 +1010,23 @@ async function main() {
       return { type: item.type, props: item.props, children: item.children.map(expand) }
     }
     const walk = (item, visit) => { if (item !== null && typeof item === "object") { visit(item); item.children.forEach((child) => walk(child, visit)) } }
-    const renderPage = (lang) => {
+    const renderPage = (lang, patch = {}, writable = true) => {
       pageLang = lang
-      const state = { writable: true, saving: false }
+      const state = { writable, saving: false }
       for (const name of ["enabled", "listenPort", "allowFrom", "secretPath", "password", "tlsEnabled", "tlsPfxPath", "tlsPassphrase", "upstreamHost", "upstreamPort", "logMaxBytes", "logKeep"]) state[name] = { text: "", overridden: false, invalid: false }
+      Object.assign(state, patch)
       const tree = expand(pageCard({ view: "page", useRapCard: () => state, edit() {}, resetField() {}, save() {}, discard() {} }))
-      const found = { details: 0, adviceLast: 0, lists: 0, summaries: new Set(), css: "", fontSizes: [], labels: [] }
+      const found = { details: 0, adviceLast: 0, lists: 0, summaries: new Set(), css: "", fontSizes: [], labels: [], inputs: {}, unsized: [], badges: 0, resets: 0, errors: [] }
       walk(tree, (item) => {
         if (typeof item.type === "string") {
           if (item.props.style && item.props.style.fontSize !== undefined) found.fontSizes.push(String(item.props.style.fontSize))
+          // Drawn controls must carry their own size: nothing may fall back to a host component's fixed size.
+          if (["input", "button", "label"].includes(item.type) && !(item.props.style && item.props.style.fontSize !== undefined)) found.unsized.push(item.type)
+          if (item.type === "label") found.labels.push(item.children[0])
+          if (item.type === "p" && /-error$/.test(item.props.id || "")) found.errors.push(item.children[0])
+          if (item.type === "input") found.inputs[item.props.id] = item.props
+          if (item.type === "button" && item.props.type === "button" && /^(恢复默认|Reset to default|Reset)$/.test(String(item.children[0]))) found.resets += 1
+          if (item.type === "span" && /^(已修改|Modified|Changed)$/.test(String(item.children[0]))) found.badges += 1
           if (item.type === "style") found.css += item.children.join("")
           if (item.type === "ul" && /-tree$/.test(item.props.className || "")) found.lists += 1
           if (item.type === "summary") found.summaries.add(item.children[0])
@@ -1048,6 +1057,55 @@ async function main() {
       "visible text switches with the page language",
       zh.labels.includes("监听端口") && en.labels.includes("Listen port") && !en.labels.includes("监听端口"),
     )
+    check(
+      "the settings page draws its own fields: no host SettingsValueField/Button/Tag and no fixed px font size",
+      !/\b(SettingsValueField|Button|Tag)\b/.test(clientSource)
+        && !/font-?[sS]ize"?\s*:\s*["']?\d+(\.\d+)?px/.test(clientSource)
+        && zh.unsized.length === 0 && en.unsized.length === 0,
+      JSON.stringify(zh.unsized),
+    )
+    {
+      const textFields = ["allowFrom", "secretPath", "password", "tlsPfxPath", "tlsPassphrase", "upstreamHost"]
+      const numberFields = ["listenPort", "upstreamPort", "logMaxBytes", "logKeep"]
+      const idOf = (name) => "plugin-config-remote-access-" + name
+      const inputs = zh.inputs
+      check(
+        "every text and number field is an input tied to its label and hint",
+        [...textFields, ...numberFields].every((name) => inputs[idOf(name)] !== undefined
+          && inputs[idOf(name)]["aria-describedby"] === idOf(name) + "-hint"
+          && inputs[idOf(name)].disabled === false
+          && inputs[idOf(name)]["aria-invalid"] === undefined)
+          && Object.keys(inputs).length === textFields.length + numberFields.length,
+        Object.keys(inputs).join(),
+      )
+      check(
+        "number fields use a numeric keypad and the other fields do not",
+        numberFields.every((name) => inputs[idOf(name)].inputMode === "numeric") && textFields.every((name) => inputs[idOf(name)].inputMode === undefined),
+      )
+      check(
+        "the access password and the TLS passphrase render as password inputs, every other field as text",
+        ["password", "tlsPassphrase"].every((name) => inputs[idOf(name)].type === "password")
+          && [...numberFields, "allowFrom", "secretPath", "tlsPfxPath", "upstreamHost"].every((name) => inputs[idOf(name)].type === "text"),
+      )
+      const edited = renderPage("zh-CN", {
+        listenPort: { text: "abc", overridden: true, invalid: true },
+        password: { text: "x", overridden: true, invalid: false },
+      })
+      check(
+        "an invalid number sets aria-invalid, points at its error and shows the message",
+        edited.inputs[idOf("listenPort")]["aria-invalid"] === true
+          && edited.inputs[idOf("listenPort")]["aria-describedby"] === idOf("listenPort") + "-hint " + idOf("listenPort") + "-error"
+          && edited.errors.join() === "请填数字；留空恢复默认",
+        edited.errors.join(),
+      )
+      check(
+        "a modified field shows the modified badge and a reset-to-default entry",
+        edited.badges === 2 && edited.resets === 2 && zh.badges === 0 && zh.resets === 0,
+        edited.badges + "/" + edited.resets,
+      )
+      const readOnly = renderPage("zh-CN", {}, false)
+      check("a read-only page disables every input", Object.values(readOnly.inputs).every((props) => props.disabled === true))
+    }
   }
   const upMock = await createMockDsh()
   const upRoutes = new Map()

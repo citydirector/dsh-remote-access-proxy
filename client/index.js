@@ -35,13 +35,10 @@ window.__ModuleLoader__.load({
     var exports = module.exports;
     const react = require("react");
     const {
-      Button,
       SettingsForm,
       SettingsFormModel,
-      SettingsValueField,
       StateDot,
       Switch,
-      Tag,
       settingsNumberField,
       settingsTextField,
       writeClipboard,
@@ -206,8 +203,8 @@ window.__ModuleLoader__.load({
     /**
      * Type sizes follow the host conversation font size (--dsh-content-font-size, set on
      * <body> from Settings). The secondary and code sizes are the host derived tokens;
-     * the fallbacks are the host defaults. Host controls (Switch, SettingsValueField)
-     * keep their own sizes.
+     * the fallbacks are the host defaults. Inputs, buttons and badges are drawn here
+     * with these sizes; only the Switch is a host control and keeps its own.
      */
     const F = {
       body: "var(--dsh-content-font-size, 14px)",
@@ -218,6 +215,11 @@ window.__ModuleLoader__.load({
     };
     const RULE = "var(--dsw-alias-border-l2, color-mix(in srgb, CanvasText 20%, transparent))";
     const BRANCH = "var(--dsw-alias-label-primary, CanvasText)";
+    /** Colors of the drawn controls: alias variables with system-color fallbacks, so both themes stay legible. */
+    const FIELD_BORDER = "var(--dsw-alias-border-l3, color-mix(in srgb, CanvasText 35%, transparent))";
+    const FIELD_BG = "var(--dsw-alias-bg-layer-2, Field)";
+    const FIELD_TEXT = "var(--dsw-alias-label-primary, FieldText)";
+    const ERROR_COLOR = "var(--dsw-alias-state-error-primary, #d93025)";
     /**
      * The details are drawn like the output of the tree command: each line hangs off a
      * vertical rule with a short connector, the last child rule stops at its own line.
@@ -531,8 +533,6 @@ window.__ModuleLoader__.load({
     const FIELDS = GROUPS.flatMap((group) => group.fields);
     /** Private LANs, CGNAT/Tailscale, IPv6 ULA and link-local (matches the host's PRIVATE_NETWORKS). */
     const PRIVATE_NETWORKS = "10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7, fe80::/10";
-    /** Mask a secret field until it is focused (the shared field is a plain text input). */
-    const SECRET_STYLE = "[data-rap-secret] input:not(:focus){-webkit-text-security:disc;text-security:disc}";
 
     /** A random lowercase alphanumeric token (getRandomValues works on any origin). */
     function randomToken(length) {
@@ -628,7 +628,20 @@ window.__ModuleLoader__.load({
       pre: { margin: 0, maxHeight: 180, overflow: "auto", padding: "8px 10px", borderRadius: 8, background: "var(--dsw-alias-bg-layer-3)", fontFamily: "var(--dsw-font-mono, ui-monospace, monospace)", fontSize: F.code, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--dsw-alias-label-secondary)" },
       more: { margin: "2px 0 6px", fontSize: F.small, color: "var(--dsw-alias-label-secondary)" },
       summary: { cursor: "pointer", color: "var(--dsw-alias-link, LinkText)", width: "fit-content" },
+      input: { width: "100%", boxSizing: "border-box", padding: "6px 10px", borderRadius: 8, border: "1px solid " + FIELD_BORDER, background: FIELD_BG, color: FIELD_TEXT, fontFamily: "inherit", fontSize: F.body },
+      inputInvalid: { borderColor: ERROR_COLOR },
+      button: { cursor: "pointer", padding: "4px 12px", borderRadius: 8, border: "1px solid " + FIELD_BORDER, background: "transparent", color: FIELD_TEXT, fontFamily: "inherit", fontSize: F.small, lineHeight: 1.4 },
+      buttonGhost: { borderColor: "transparent" },
+      disabled: { opacity: 0.5, cursor: "not-allowed" },
+      badge: { padding: "0 6px", borderRadius: 4, border: "1px solid " + RULE, color: "var(--dsw-alias-label-secondary)", fontSize: F.tiny, lineHeight: 1.6 },
+      error: { margin: 0, fontSize: F.small, lineHeight: 1.5, color: ERROR_COLOR },
     };
+
+    /** Plain button in the page's own type size; "ghost" drops the outline. */
+    function ActionButton(props) {
+      const style = { ...S.button, ...(props.variant === "ghost" ? S.buttonGhost : null), ...(props.disabled ? S.disabled : null) };
+      return h("button", { type: "button", style, disabled: props.disabled, onClick: props.onClick }, props.children);
+    }
 
     /** One entry address with its copy button. */
     function EntryUrl(props) {
@@ -639,10 +652,8 @@ window.__ModuleLoader__.load({
         { style: S.urlRow },
         h("code", { style: S.url }, props.url),
         h(
-          Button,
+          ActionButton,
           {
-            variant: "outline",
-            size: "sm",
             onClick: async () => {
               try {
                 await writeClipboard(props.url);
@@ -706,17 +717,47 @@ window.__ModuleLoader__.load({
       return h("section", { ref, style: S.panel, "data-rap-status": state }, children);
     }
 
-    /** Text/number input row over the shared primitives field. */
+    /**
+     * Text/number input row drawn here (label, "modified" badge with reset, input, error, hint).
+     * A secret field is a password input, so its value stays masked even while focused.
+     */
     function ValueField(props) {
-      const { state, numeric, t, ...rest } = props;
-      return h(SettingsValueField, {
-        ...rest,
-        ...state,
-        numeric,
-        overriddenLabel: t.overridden,
-        resetLabel: t.reset,
-        invalidLabel: numeric ? t.invalidNumber : t.invalid,
-      });
+      const { id, label, hint, state, numeric, secret, disabled, placeholder, onEdit, onReset, t } = props;
+      const hintId = id + "-hint";
+      const errorId = id + "-error";
+      return h(
+        "div",
+        { style: S.field },
+        h(
+          "div",
+          { style: S.head },
+          h("label", { style: S.fieldLabel, htmlFor: id }, label),
+          state.overridden
+            ? h(
+                "span",
+                { style: S.badges },
+                h("span", { style: S.badge }, t.overridden),
+                h("button", { type: "button", style: { ...S.reset, ...(disabled ? S.disabled : null) }, disabled, onClick: () => onReset() }, t.reset),
+              )
+            : null,
+        ),
+        h("input", {
+          id,
+          type: secret ? "password" : "text",
+          inputMode: numeric ? "numeric" : undefined,
+          autoComplete: secret ? "new-password" : "off",
+          spellCheck: false,
+          style: state.invalid ? { ...S.input, ...S.inputInvalid } : S.input,
+          value: state.text ?? "",
+          placeholder,
+          disabled,
+          "aria-invalid": state.invalid ? true : undefined,
+          "aria-describedby": state.invalid ? hintId + " " + errorId : hintId,
+          onChange: (event) => onEdit(event.target.value),
+        }),
+        state.invalid ? h("p", { id: errorId, style: S.error }, numeric ? t.invalidNumber : t.invalid) : null,
+        h("p", { id: hintId, style: S.hint }, hint),
+      );
     }
 
     /** Boolean toggle row; the shared primitives ship no boolean field control. */
@@ -733,7 +774,7 @@ window.__ModuleLoader__.load({
             ? h(
                 "span",
                 { style: S.badges },
-                h(Tag, { tone: "neutral" }, t.overridden),
+                h("span", { style: S.badge }, t.overridden),
                 h("button", { type: "button", style: S.reset, disabled, onClick: () => onReset() }, t.reset),
               )
             : null,
@@ -774,19 +815,17 @@ window.__ModuleLoader__.load({
           onEdit: (value) => props.edit(name, value),
         };
         if (entry.kind === "boolean") return h(ToggleField, { ...shared, more });
-        const input = h(ValueField, { ...shared, key: undefined, numeric: entry.kind === "number", placeholder: entry.auto ? t.auto : undefined });
+        const input = h(ValueField, { ...shared, key: undefined, numeric: entry.kind === "number", secret: entry.secret === true, placeholder: entry.auto ? t.auto : undefined });
         const presets = entry.presets
           ? h(
               "div",
               { key: "presets", style: S.regen },
-              h(Button, { variant: "outline", size: "sm", disabled: !state.writable, onClick: () => props.edit(name, PRIVATE_NETWORKS) }, t.presetPrivate),
-              h(Button, { variant: "ghost", size: "sm", disabled: !state.writable, onClick: () => props.edit(name, "") }, t.presetAny),
+              h(ActionButton, { disabled: !state.writable, onClick: () => props.edit(name, PRIVATE_NETWORKS) }, t.presetPrivate),
+              h(ActionButton, { variant: "ghost", disabled: !state.writable, onClick: () => props.edit(name, "") }, t.presetAny),
             )
           : null;
-        // The secret mask targets the input only; the details sit beside it in the same wrapper.
-        const wrapper = { key: name, "data-rap-field": name };
-        if (entry.secret) wrapper["data-rap-secret"] = "";
-        return h("div", wrapper, input, presets, more);
+        // The details sit beside the input in the same wrapper.
+        return h("div", { key: name, "data-rap-field": name }, input, presets, more);
       };
       const body = [];
       for (const group of GROUPS) {
@@ -798,10 +837,8 @@ window.__ModuleLoader__.load({
               "div",
               { key: "regen", style: S.regen },
               h(
-                Button,
+                ActionButton,
                 {
-                  variant: "outline",
-                  size: "sm",
                   disabled: !state.writable,
                   onClick: () => {
                     props.edit("secretPath", randomToken(12));
@@ -818,7 +855,7 @@ window.__ModuleLoader__.load({
       return h(
         "div",
         null,
-        h("style", { key: "css" }, SECRET_STYLE + TREE_CSS),
+        h("style", { key: "css" }, TREE_CSS),
         h(StatusPanel, { status, t }),
         h(SettingsForm, { labels: t.form, state, onSave: props.save, onDiscard: props.discard }, body),
       );
