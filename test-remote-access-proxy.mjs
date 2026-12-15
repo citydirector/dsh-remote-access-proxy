@@ -954,6 +954,15 @@ async function main() {
       && clientSource.includes('"' + plugin.STATUS_ROUTE.slice(1) + '"'),
   )
   {
+    // Credentials must carry the mask flag the page turns into data-rap-secret.
+    const secretOf = (field) => new RegExp('settingsTextField\\("' + field + '"\\)[^}]*secret: true').test(clientSource)
+    check(
+      "the access password and the TLS passphrase fields are masked",
+      secretOf("password") && secretOf("tlsPassphrase") && clientSource.includes('wrapper["data-rap-secret"]'),
+    )
+    check("non-credential text fields are not masked", !secretOf("tlsPfxPath") && !secretOf("secretPath"))
+  }
+  {
     // Render the page against stub primitives: a tree under every field, sizes that
     // follow the host font size, and text that switches with <html lang> without a reload.
     let pageLang = "zh-CN"

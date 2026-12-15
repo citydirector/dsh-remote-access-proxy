@@ -519,7 +519,7 @@ window.__ModuleLoader__.load({
       { title: "groupTls", fields: [
         { spec: booleanField("tlsEnabled"), kind: "boolean" },
         { spec: settingsTextField("tlsPfxPath"), kind: "text" },
-        { spec: settingsTextField("tlsPassphrase"), kind: "text" },
+        { spec: settingsTextField("tlsPassphrase"), kind: "text", secret: true },
       ] },
       { title: "groupAdvanced", fields: [
         { spec: settingsTextField("upstreamHost"), kind: "text", auto: true },
