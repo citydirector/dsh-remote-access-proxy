@@ -972,7 +972,9 @@ async function main() {
     let pageCard
     let loaded
     const node = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) })
-    const stubReact = { createElement: node, useState: (value) => [value, () => {}], useEffect() {}, useRef: () => ({ current: null }) }
+    let pageStatus
+    // The status hook is the only state that starts undefined.
+    const stubReact = { createElement: node, useState: (value) => [value === undefined ? pageStatus : value, () => {}], useEffect() {}, useRef: () => ({ current: null }) }
     const hostControl = () => { const control = () => null; control.hostControl = true; return control }
     const stubPrimitives = {
       SettingsForm: hostControl(), StateDot: hostControl(), Switch: hostControl(),
@@ -1039,6 +1041,20 @@ async function main() {
         if (item.props && item.props.label) found.labels.push(item.props.label)
       })
       return found
+    }
+    {
+      const offShown = (channels, text) => {
+        pageStatus = { state: "listening", notify: { channels, last: {} } }
+        let shown = false
+        const state = { writable: true, saving: false, notifyEnabled: { text, overridden: false, invalid: false } }
+        walk(expand(pageCard({ view: "page", useRapCard: () => state, edit() {}, resetField() {}, save() {}, discard() {} })), (item) => { if (item.props && "data-rap-notify-off" in item.props) shown = true })
+        pageStatus = undefined
+        return shown
+      }
+      check(
+        "the page warns only when a channel is saved while notifications are off",
+        offShown(["serverchan"], "false") && !offShown(["serverchan"], "true") && !offShown([], "false"),
+      )
     }
     const zh = renderPage("zh-CN")
     const en = renderPage("en-US")

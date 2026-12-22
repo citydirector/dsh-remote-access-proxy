@@ -89,6 +89,7 @@ window.__ModuleLoader__.load({
         notifySent: "{channel}：已送达服务商",
         notifyFailedLine: "{channel}：{reason}",
         notifyLast: "上次通知失败：",
+        notifyOff: "通道已填好，但「启用通知」还没开：会话需要你时不会发送。",
         channels: { serverchan: "Server酱 Max", bark: "Bark", webhook: "Webhook" },
         notifyReasons: {
           "bad-serverchan-key": "SendKey 格式不对，应以 scx- 开头",
@@ -189,6 +190,7 @@ window.__ModuleLoader__.load({
         notifySent: "{channel}: accepted by the service",
         notifyFailedLine: "{channel}: {reason}",
         notifyLast: "The last notification failed: ",
+        notifyOff: "A channel is set up, but Turn on notifications is off, so nothing is sent when a session needs you.",
         channels: { serverchan: "Serverchan Max", bark: "Bark", webhook: "Webhook" },
         notifyReasons: {
           "bad-serverchan-key": "the SendKey should start with scx-",
@@ -1035,7 +1037,7 @@ window.__ModuleLoader__.load({
 
     /** Test button with its results, and any channel whose last delivery failed. */
     function NotifyPanel(props) {
-      const { t, last } = props;
+      const { t, last, off } = props;
       const [state, setState] = react.useState({ busy: false });
       const send = async () => {
         setState({ busy: true });
@@ -1055,6 +1057,7 @@ window.__ModuleLoader__.load({
       return h(
         "div",
         { "data-rap-notify": "" },
+        off ? h("p", { style: S.warn, "data-rap-notify-off": "" }, t.notifyOff) : null,
         h("div", { style: S.regen }, h(ActionButton, { disabled: state.busy, onClick: send }, state.busy ? t.notifyTesting : t.notifyTest), h("span", { style: S.hint }, t.notifyTestHint)),
         lines,
       );
@@ -1101,7 +1104,8 @@ window.__ModuleLoader__.load({
       for (const group of GROUPS) {
         body.push(h("h4", { key: "title-" + group.title, style: S.groupTitle }, t[group.title]));
         for (const entry of group.fields) if (!entry.hidden) body.push(field(entry));
-        if (group.notify) body.push(h(NotifyPanel, { key: "notify", t, last: status?.notify?.last }));
+        // A working test does not turn notifications on; say so while the switch is off.
+        if (group.notify) body.push(h(NotifyPanel, { key: "notify", t, last: status?.notify?.last, off: status?.notify?.channels?.length > 0 && state.notifyEnabled?.text !== "true" }));
         if (group.gate) {
           body.push(
             h(
