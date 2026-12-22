@@ -41,3 +41,9 @@
     # （access.log.1…N）；0 = 不轮转 / 不留历史。默认 1048576 字节、3 份。
     logMaxBytes: 1048576
     logKeep: 3
+    # 通知：默认关闭；填了 Key 或地址的通道才会使用
+    notifyEnabled: false
+    notifyMinSeconds: 30
+    serverchanKey: ""
+    barkKey: ""
+    webhookUrl: ""

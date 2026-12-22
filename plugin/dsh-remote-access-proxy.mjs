@@ -52,6 +52,9 @@ import { appendFileSync, readFileSync, renameSync, rmSync, statSync, writeFileSy
 import { networkInterfaces } from "node:os"
 import { fileURLToPath } from "node:url"
 import z from "@deepseek-ai/schemastery"
+import { createNotifier, DEFAULT_BARK_SERVER, DEFAULT_MIN_SECONDS, DEFAULT_WEBHOOK_BODY, NOTIFY_FIELDS } from "./notify.mjs"
+
+export { NOTIFY_FIELDS }
 
 export const name = "dsh-remote-access-proxy"
 /** Package name the bundle row loads this plugin by (portable across installs). */
@@ -75,6 +78,8 @@ const HERE = fileURLToPath(new URL(".", import.meta.url))
 const GATE_COOKIE = "dsh_et_gate"
 /** Authenticated status route the configuration page reads (below DSH's own `/api`). */
 export const STATUS_ROUTE = "/api/remote-access-proxy/status"
+/** Authenticated route behind the page's "send a test" button. */
+export const NOTIFY_TEST_ROUTE = "/api/remote-access-proxy/notify-test"
 /** What a gate path may contain: it is one URL segment. */
 const SECRET_PATH_PATTERN = /^[A-Za-z0-9_-]{4,32}$/
 /** What a gate cookie value may contain: a cookie-octet subset without separators. */
@@ -108,7 +113,7 @@ const FIELDS = [
   "tlsPassphrase",
   "logMaxBytes",
   "logKeep",
-
+  ...NOTIFY_FIELDS,
 ]
 
 /**
@@ -146,6 +151,21 @@ export const Config = z.object({
   // keep (0 = keep no history, just truncate).
   logMaxBytes: z.number().default(DEFAULT_LOG_MAX_BYTES).volatile(),
   logKeep: z.number().default(DEFAULT_LOG_KEEP).volatile(),
+  // Turn notifications (plugin/notify.mjs). A channel is on once its key or URL is set.
+  notifyEnabled: z.boolean().default(false).volatile(),
+  notifyDone: z.boolean().default(true).volatile(),
+  notifyFailed: z.boolean().default(true).volatile(),
+  notifyWaiting: z.boolean().default(true).volatile(),
+  // Finished runs shorter than this stay silent; failures always notify.
+  notifyMinSeconds: z.number().default(DEFAULT_MIN_SECONDS).volatile(),
+  serverchanKey: z.string().default("").volatile(),
+  barkServer: z.string().default(DEFAULT_BARK_SERVER).volatile(),
+  barkKey: z.string().default("").volatile(),
+  webhookUrl: z.string().default("").volatile(),
+  // A JSON object of extra request headers.
+  webhookHeaders: z.string().default("").volatile(),
+  // {title} {body} {session} {event} {time} are filled in; JSON is sent as JSON.
+  webhookBody: z.string().default(DEFAULT_WEBHOOK_BODY).volatile(),
 })
 
 /** This package's own version, read fresh: after a hot swap it is the new one. */
@@ -798,10 +818,13 @@ export function apply(ctx, config) {
     ctx.logger?.warn?.("remote-access-proxy: %s", message)
   }
 
+  // Independent of the listener: notifications also work with the proxy turned off.
+  const notifier = createNotifier({ ctx, settings: readConfig, log })
+
   /** The status document the configuration page renders. */
   function statusDocument() {
     const settings = current
-    const doc = { ...status, version: installedVersion() }
+    const doc = { ...status, version: installedVersion(), notify: notifier.status() }
     if (settings !== undefined) {
       const scheme = settings.tlsEnabled ? "https" : "http"
       doc.scheme = scheme
@@ -837,6 +860,20 @@ export function apply(ctx, config) {
         void Promise.resolve(typeof dispose === "function" ? dispose() : undefined).catch(() => {})
       }
     }, "dsh-remote-access-proxy: status route")
+    ctx.effect(() => {
+      const dispose = ctx.connection.fetch.register({
+        path: NOTIFY_TEST_ROUTE,
+        methods: ["POST"],
+        requestBody: "buffered",
+        fetch: async () => new Response(JSON.stringify({ results: await notifier.test() }), {
+          status: 200,
+          headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+        }),
+      })
+      return () => {
+        void Promise.resolve(typeof dispose === "function" ? dispose() : undefined).catch(() => {})
+      }
+    }, "dsh-remote-access-proxy: notification test route")
   }
 
   /** Read one `.get()` per configured field; an absent field keeps its schema default. */

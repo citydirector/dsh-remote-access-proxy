@@ -47,6 +47,30 @@ git 依赖由 profile 的 `pnpm-lock.yaml` 钉在某个提交上。命令行安�
 
 远程页面能否修改宿主设置取决于 DSH 版本及其远程访问策略；插件更新在 DSH 插件页管理。
 
+## 通知
+
+会话需要你时，由运行 DSH 的电脑把消息推送到手机，不依赖浏览器，也不需要 HTTPS。默认关闭，与代理是否启用无关。
+
+1. 在配置页的 **通知** 里至少填一个通道并保存：
+   - **Server酱 Max**：填 `scx-` 开头的 SendKey，手机装好并登录它的 App；
+   - **Bark**（iPhone）：填 App 里显示的设备 Key，自建服务器再改服务器地址；
+   - **Webhook**：填地址，按需改正文和请求头，可接企业微信、钉钉、飞书、ntfy 等。
+2. 点 **发送测试通知**，收到后打开 **启用通知**。
+
+| 何时通知 | 说明 |
+|---|---|
+| 完成 | 会话和它的所有子代理都结束后才发；用时短于「最短用时」（默认 30 秒）不发。用时不含等你处理的时间；等过你的话，会同时显示总时长 |
+| 出错 | 运行出错、被拦截或达到输出上限。自己点停止不会通知 |
+| 等你处理 | 审批、提问或计划审阅等了 15 秒还没处理 |
+
+消息只含会话名和状态，不含对话内容，但会经过所选的推送服务。Key、地址和请求头保存在 profile 的配置里，不写进日志。网络错误、限流和服务端错误最多重试两次。
+
+Webhook 正文可用 `{title}`、`{body}`、`{session}`、`{event}`（`done` / `failed` / `waiting` / `test`）、`{time}`。写成 JSON 时内容会自动转义。企业微信机器人的例子：
+
+```json
+{"msgtype":"text","text":{"content":"{title}\n{body}"}}
+```
+
 ## 要不要开 TLS
 
 不是必须的。DSH 0.2 在明文 http 下也能正常工作。
@@ -114,6 +138,10 @@ openssl pkcs12 -export -inkey key.pem -in cert.pem -out dsh-proxy.pfx -passout p
 | `upstreamHost` / `upstreamPort` | 上游 DSH。留空 / `0` 时自动跟随当前实例：先读 `webServer` 已绑定的端口，再退到 `webStartup`（`dsh web` 为 3080；桌面端传的是 `--port 0`，真实端口只在 `webServer` 上） |
 | `tlsEnabled` / `tlsPfxPath` / `tlsPassphrase` | TLS（pfx 证书） |
 | `logMaxBytes` / `logKeep` | `access.log` 轮转：超过上限（默认 1 MiB）就轮转，保留若干份旧文件（默认 3）；`0` 分别表示不轮转、不留历史 |
+| `notifyEnabled` / `notifyDone` / `notifyFailed` / `notifyWaiting` | 通知总开关（默认关）和三类事件的开关（默认开） |
+| `notifyMinSeconds` | 用时短于这个秒数的完成不通知（默认 `30`） |
+| `serverchanKey` / `barkKey` / `barkServer` | Server酱 Max SendKey；Bark 设备 Key 和服务器（默认 `https://api.day.app`） |
+| `webhookUrl` / `webhookHeaders` / `webhookBody` | Webhook 地址、附加请求头（JSON 对象）、正文模板 |
 
 ## 更新
 
@@ -136,6 +164,7 @@ dsh-remote-access-proxy/
 ├── package.json                      # bundle 清单 + dsh.client；"." = 代理，"./client" = 配置页
 ├── cordis.patch.yml                  # 插件插入的那一行（按包名加载）
 ├── plugin/dsh-remote-access-proxy.mjs  # 宿主侧：门禁 + 转发 + 状态接口
+├── plugin/notify.mjs                 # 宿主侧：何时通知 + 三个推送通道
 ├── client/index.js                   # 浏览器侧：配置页
 ├── config/cordis.patch.example.yml   # 手动配置模板
 ├── locale/{en,zh}.json               # 插件页标题与描述
@@ -144,7 +173,8 @@ dsh-remote-access-proxy/
 
 ```bash
 pnpm install
-node test-remote-access-proxy.mjs   # 期望：78 passed, 0 failed
+node test-remote-access-proxy.mjs   # 期望：0 failed
+node test/notify.spec.mjs           # 通知
 ```
 
 测试会模拟 DSH 上游（launch token 交换 + `dsh-auth` Cookie 门禁）以及插件依赖的宿主契约，覆盖：门禁、Cookie 注入、token 剥离、303 改写、401 自愈、WS 升级、日志轮转、密钥生成与写回、状态接口、错误原因（非法路径、端口占用、白名单写法错误）、密码登录（深链接、锁定、退出、失效）、来源白名单（断开、回环、上报）、1.1 → 1.2 迁移、上游自动探测、热替换时关闭全部连接并立即重新绑定端口，以及包结构。
