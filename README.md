@@ -57,7 +57,7 @@ When a session needs you, the computer running DSH pushes a message to your phon
 
 | When | Details |
 |---|---|
-| Finished | Sent after the session and all its subagents have ended; runs shorter than **Shortest run** (30 seconds by default) stay silent |
+| Finished | Sent after the session and all its subagents have ended; runs shorter than **Shortest run** (30 seconds by default) stay silent. The time excludes waiting for you; if it did wait, the total is shown as well |
 | Failed | The run hit an error, was blocked, or reached the output limit. Stopping it yourself does not notify |
 | Waiting for you | An approval, question or plan review has waited 15 seconds |
 

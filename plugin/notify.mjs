@@ -37,8 +37,8 @@ const MAX_RETRY_AFTER_MS = 60000
 const SERVERCHAN_KEY = /^scx-(\d+)-[A-Za-z0-9]+$/
 
 const TEXT = {
-  zh: { done: "已完成", failed: "出错了", waiting: "等待处理", approval: "有操作等你审批", question: "有问题等你回答", plan: "有计划等你审阅", limit: "达到输出上限", blocked: "被拦截", error: "运行中断", took: "用时 {time}", seconds: "{n} 秒", minutes: "{n} 分钟", untitled: "未命名会话", test: "测试通知", testBody: "收到这条，说明通知已经配置好。" },
-  en: { done: "Finished", failed: "Failed", waiting: "Needs you", approval: "An action is waiting for your approval", question: "A question is waiting for your answer", plan: "A plan is waiting for your review", limit: "Reached the output limit", blocked: "Blocked", error: "The run stopped with an error", took: "Took {time}", seconds: "{n} s", minutes: "{n} min", untitled: "Untitled session", test: "Test notification", testBody: "If you can read this, notifications are set up." },
+  zh: { done: "已完成", failed: "出错了", waiting: "等待处理", approval: "有操作等你审批", question: "有问题等你回答", plan: "有计划等你审阅", limit: "达到输出上限", blocked: "被拦截", error: "运行中断", took: "用时 {time}", tookTotal: "用时 {time}（含等待共 {total}）", seconds: "{n} 秒", minutes: "{n} 分钟", untitled: "未命名会话", test: "测试通知", testBody: "收到这条，说明通知已经配置好。" },
+  en: { done: "Finished", failed: "Failed", waiting: "Needs you", approval: "An action is waiting for your approval", question: "A question is waiting for your answer", plan: "A plan is waiting for your review", limit: "Reached the output limit", blocked: "Blocked", error: "The run stopped with an error", took: "Took {time}", tookTotal: "Took {time} ({total} including waiting for you)", seconds: "{n} s", minutes: "{n} min", untitled: "Untitled session", test: "Test notification", testBody: "If you can read this, notifications are set up." },
 }
 
 /** The host has no page language; its system locale is the closest answer. */
@@ -165,6 +165,21 @@ async function deliver(channel, settings, message, { fetchImpl, signal }) {
   if (!channel.accepted(parseJson(text))) throw new DeliveryError("rejected", { status: response.status })
 }
 
+/** A duration in seconds below a minute, otherwise in minutes. */
+function duration(ms) {
+  const text = hostText(), seconds = Math.round(ms / 1000)
+  return seconds < 60 ? text.seconds.replace("{n}", String(seconds)) : text.minutes.replace("{n}", String(Math.round(seconds / 60)))
+}
+
+/** The body of a finished run: its working time, and the total when it differs. */
+function tookText(workedMs, totalMs) {
+  const text = hostText()
+  // The start is unknown when the plugin was loaded during the run.
+  if (Number.isNaN(totalMs)) return text.done
+  const time = duration(workedMs), total = duration(totalMs)
+  return time === total ? text.took.replace("{time}", time) : text.tookTotal.replace("{time}", time).replace("{total}", total)
+}
+
 const outcomeOf = (reason) => ({ completed: "done", error: "failed", blocked: "failed", "max-tokens": "failed" })[reason?.kind]
 
 /**
@@ -189,7 +204,7 @@ export function createNotifier({ ctx, settings, log, fetchImpl = fetch, settleMs
 
   function runOf(session) {
     let run = runs.get(session.id)
-    if (run === undefined) runs.set(session.id, run = { session, parent: parentOf(session), running: false })
+    if (run === undefined) runs.set(session.id, run = { session, parent: parentOf(session), running: false, waiting: 0, waitedMs: 0 })
     return run
   }
 
@@ -264,30 +279,38 @@ export function createNotifier({ ctx, settings, log, fetchImpl = fetch, settleMs
       // A subagent still running ends its own turn later and settles again.
       if (run.running || busy(run)) return
       const { outcome, detail } = run
-      const tookMs = run.endedAt - run.startedAt
+      const totalMs = run.endedAt - run.startedAt
+      const workedMs = Math.max(0, totalMs - run.waitedMs)
       run.outcome = run.startedAt = undefined
+      run.waitedMs = 0
       const minimum = Number(settings().notifyMinSeconds)
-      if (outcome === "done" && tookMs < (Number.isFinite(minimum) ? minimum : DEFAULT_MIN_SECONDS) * 1000) return
-      const text = hostText(), seconds = Math.round(tookMs / 1000)
-      const time = seconds < 60 ? text.seconds.replace("{n}", String(seconds)) : text.minutes.replace("{n}", String(Math.round(seconds / 60)))
-      notify(outcome, run.session, outcome === "done" ? text.took.replace("{time}", time) : text[detail])
+      if (outcome === "done" && workedMs < (Number.isFinite(minimum) ? minimum : DEFAULT_MIN_SECONDS) * 1000) return
+      notify(outcome, run.session, outcome === "done" ? tookText(workedMs, totalMs) : hostText()[detail])
     }, settleMs)
     run.timer.unref?.()
   }
 
-  /** Start the clock on a request for the user; the returned function stops it. */
+  /** Start the clock on a request for the user; `answered(key)` stops it. */
   function wait(key, session, kind) {
+    const root = session === undefined ? undefined : rootOf(runOf(session))
+    // Requests can overlap; the run waits from the first one to the last answer.
+    if (root !== undefined && root.waiting++ === 0) root.waitingSince = Date.now()
     const timer = setTimeout(() => {
-      waits.delete(key)
-      const root = session === undefined ? undefined : rootOf(runOf(session))
       notify("waiting", root?.session ?? session, hostText()[kind])
     }, waitingMs)
     timer.unref?.()
-    waits.set(key, { timer, session })
+    waits.set(key, { timer, session, root })
   }
   function answered(key) {
-    clearTimeout(waits.get(key)?.timer)
+    const entry = waits.get(key)
+    if (entry === undefined) return
     waits.delete(key)
+    clearTimeout(entry.timer)
+    const { root } = entry
+    if (root === undefined || --root.waiting > 0) return
+    const waited = Date.now() - root.waitingSince
+    // A quick answer, often an automatic approval, is not time spent waiting for the user.
+    if (waited >= waitingMs) root.waitedMs += waited
   }
 
   function onSessionEvent(session, event) {
@@ -313,7 +336,10 @@ export function createNotifier({ ctx, settings, log, fetchImpl = fetch, settleMs
     run.outcome = outcomeOf(event.data.reason)
     run.detail = { blocked: "blocked", "max-tokens": "limit" }[event.data.reason?.kind] ?? "error"
     // A cancelled turn was stopped by the user, who needs no notification.
-    if (run.outcome === undefined) run.startedAt = undefined
+    if (run.outcome === undefined) {
+      run.startedAt = undefined
+      run.waitedMs = 0
+    }
     settle(run)
   }
 

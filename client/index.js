@@ -548,13 +548,13 @@ window.__ModuleLoader__.load({
       notifyMinSeconds: {
         zh: [
           ["作用",["用时短于这个秒数的完成不通知。"]],
-          ["取值",["单位是秒，默认 30；0 = 每次完成都通知。"]],
+          ["取值",["单位是秒，默认 30；0 = 每次完成都通知。","等你审批或回答的时间不算在内。"]],
           ["例外",["出错和等待处理不受它影响。"]],
           ["建议",["30–60 秒适合多数情况。"]],
         ],
         en: [
           ["What it does",["A run that finishes faster than this does not notify."]],
-          ["Values",["In seconds, default 30; 0 = notify every time."]],
+          ["Values",["In seconds, default 30; 0 = notify every time.","Time spent waiting for your approval or answer does not count."]],
           ["Not affected",["Failures and requests waiting for you."]],
           ["Advice",["30 to 60 seconds suits most uses."]],
         ],

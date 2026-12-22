@@ -60,6 +60,39 @@ test("a short run stays silent, a long one notifies", async () => {
   assert.match(JSON.parse(t.calls[0].body).title, /^Session b/)
 })
 
+test("time spent waiting for the user is shown apart and does not lengthen a run", async () => {
+  const t = setup({ notifyMinSeconds: 0.2 }), a = session("a")
+  t.start(a); t.emit(a, "approval/asked", { id: 1 }); await sleep(300); t.emit(a, "approval/decided", { id: 1 }); t.end(a)
+  await sleep(SETTLE * 2)
+  assert.deepEqual(t.events(), ["waiting"])
+})
+
+test("a finished run shows its working time and the total; overlapping waits count once", async (context) => {
+  context.mock.timers.enable({ apis: ["Date"], now: 0 })
+  const body = async (steps) => {
+    const t = setup(), a = session("a"), b = child("b", "a")
+    t.start(a); steps(t, a, b, (seconds) => context.mock.timers.tick(seconds * 1000)); t.end(a)
+    await sleep(SETTLE * 2)
+    return JSON.parse(t.calls.at(-1).body).body.match(/\d+/g)
+  }
+  assert.deepEqual(await body((t, a, b, tick) => tick(120)), ["2"])
+  assert.deepEqual(await body((t, a, b, tick) => {
+    t.start(b); tick(120)
+    t.emit(a, "approval/asked", { id: 1 }); tick(60)
+    t.emit(b, "approval/asked", { id: 2 }); tick(60)
+    t.emit(a, "approval/decided", { id: 1 }); tick(240)
+    t.emit(b, "approval/decided", { id: 2 }); t.end(b)
+  }), ["2", "8"])
+})
+
+test("a run already under way when the plugin loads notifies without a made-up time", async () => {
+  const t = setup({ notifyMinSeconds: 30 }), a = session("a")
+  t.end(a)
+  await sleep(SETTLE * 2)
+  assert.deepEqual(t.events(), ["done"])
+  assert.doesNotMatch(JSON.parse(t.calls[0].body).body, /NaN|\d/)
+})
+
 test("back-to-back turns are one run", async () => {
   const t = setup(), a = session("a")
   t.start(a); t.end(a); t.start(a)
