@@ -1013,7 +1013,7 @@ async function main() {
     const renderPage = (lang, patch = {}, writable = true) => {
       pageLang = lang
       const state = { writable, saving: false }
-      for (const name of ["enabled", "listenPort", "allowFrom", "secretPath", "password", "tlsEnabled", "tlsPfxPath", "tlsPassphrase", "upstreamHost", "upstreamPort", "logMaxBytes", "logKeep"]) state[name] = { text: "", overridden: false, invalid: false }
+      for (const name of ["enabled", "listenPort", "allowFrom", "secretPath", "password", "tlsEnabled", "tlsPfxPath", "tlsPassphrase", "upstreamHost", "upstreamPort", "logMaxBytes", "logKeep", ...plugin.NOTIFY_FIELDS]) state[name] = { text: "", overridden: false, invalid: false }
       Object.assign(state, patch)
       const tree = expand(pageCard({ view: "page", useRapCard: () => state, edit() {}, resetField() {}, save() {}, discard() {} }))
       const found = { details: 0, adviceLast: 0, lists: 0, summaries: new Set(), css: "", fontSizes: [], labels: [], inputs: {}, unsized: [], badges: 0, resets: 0, errors: [] }
@@ -1044,7 +1044,7 @@ async function main() {
     const en = renderPage("en-US")
     check(
       "the page draws every field help as a collapsed tree that ends with the advice",
-      zh.details === 12 && en.details === 12 && zh.adviceLast === 12 && en.adviceLast === 12 && zh.lists > 12
+      zh.details === 23 && en.details === 23 && zh.adviceLast === 23 && en.adviceLast === 23 && zh.lists > 23
         && [...zh.summaries].join() === "说明与建议" && [...en.summaries].join() === "Details and advice",
       JSON.stringify({ zh: zh.details, en: en.details }),
     )
@@ -1065,8 +1065,8 @@ async function main() {
       JSON.stringify(zh.unsized),
     )
     {
-      const textFields = ["allowFrom", "secretPath", "password", "tlsPfxPath", "tlsPassphrase", "upstreamHost"]
-      const numberFields = ["listenPort", "upstreamPort", "logMaxBytes", "logKeep"]
+      const textFields = ["allowFrom", "secretPath", "password", "tlsPfxPath", "tlsPassphrase", "upstreamHost", "serverchanKey", "barkKey", "barkServer", "webhookUrl", "webhookHeaders", "webhookBody"]
+      const numberFields = ["listenPort", "upstreamPort", "logMaxBytes", "logKeep", "notifyMinSeconds"]
       const idOf = (name) => "plugin-config-remote-access-" + name
       const inputs = zh.inputs
       check(
@@ -1084,8 +1084,8 @@ async function main() {
       )
       check(
         "the access password and the TLS passphrase render as password inputs, every other field as text",
-        ["password", "tlsPassphrase"].every((name) => inputs[idOf(name)].type === "password")
-          && [...numberFields, "allowFrom", "secretPath", "tlsPfxPath", "upstreamHost"].every((name) => inputs[idOf(name)].type === "text"),
+        ["password", "tlsPassphrase", "serverchanKey", "barkKey", "webhookUrl", "webhookHeaders"].every((name) => inputs[idOf(name)].type === "password")
+          && [...numberFields, "allowFrom", "secretPath", "tlsPfxPath", "upstreamHost", "barkServer", "webhookBody"].every((name) => inputs[idOf(name)].type === "text"),
       )
       const edited = renderPage("zh-CN", {
         listenPort: { text: "abc", overridden: true, invalid: true },
@@ -1124,6 +1124,20 @@ async function main() {
   plugin.apply(upCtx, upCtx._refs)
   let up = await upStatus()
   check("status carries the running version without a private updater", up?.version === layout.pkg.version && up.update === undefined && !upRoutes.has("/api/remote-access-proxy/update-check"))
+  check("status reports the notification channels without credentials", Array.isArray(up?.notify?.channels) && up.notify.channels.length === 0 && JSON.stringify(up.notify.last) === "{}", JSON.stringify(up?.notify))
+  {
+    const route = upRoutes.get(plugin.NOTIFY_TEST_ROUTE)
+    check("the notification test route is registered for POST only", route !== undefined && route.methods.join() === "POST")
+    const received = []
+    const hook = http.createServer((req, res) => { let data = ""; req.on("data", (c) => (data += c)); req.on("end", () => { received.push(JSON.parse(data)); res.end("{}") }) })
+    await new Promise((resolve) => hook.listen(0, "127.0.0.1", resolve))
+    const empty = await (await route.fetch(new Request("http://127.0.0.1/x", { method: "POST" }))).json()
+    upCtx._refs.webhookUrl = { get: () => `http://127.0.0.1:${hook.address().port}/hook` }
+    const sent = await (await route.fetch(new Request("http://127.0.0.1/x", { method: "POST" }))).json()
+    delete upCtx._refs.webhookUrl
+    hook.close()
+    check("the test route sends through the saved channel and only that", empty.results.length === 0 && sent.results.length === 1 && sent.results[0].ok === true && received.length === 1 && typeof received[0].title === "string", JSON.stringify({ empty, sent, received }))
+  }
   await sleep(150)
 
   // A hot swap disposes this instance and starts the new version on the same

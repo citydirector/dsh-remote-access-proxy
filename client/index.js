@@ -52,6 +52,8 @@ window.__ModuleLoader__.load({
     const ROW_KEY = BUNDLE + "#" + NS;
     /** Host status route, relative to the page's `<base href>` so it also works through the proxy. */
     const STATUS_URL = "api/remote-access-proxy/status";
+    /** Host route that sends one test message to every saved channel. */
+    const NOTIFY_TEST_URL = "api/remote-access-proxy/notify-test";
     const POLL_MS = 3000;
 
     // ---- copy ----------------------------------------------------------------
@@ -79,6 +81,27 @@ window.__ModuleLoader__.load({
         groupGate: "门禁",
         groupTls: "加密（TLS）",
         groupAdvanced: "高级",
+        groupNotify: "通知",
+        notifyTest: "发送测试通知",
+        notifyTesting: "发送中…",
+        notifyTestHint: "发到所有已保存的通道。改过设置请先保存。",
+        notifyNone: "还没有已保存的通道：先填一个 Key 或 Webhook 地址并保存。",
+        notifySent: "{channel}：已送达服务商",
+        notifyFailedLine: "{channel}：{reason}",
+        notifyLast: "上次通知失败：",
+        channels: { serverchan: "Server酱 Max", bark: "Bark", webhook: "Webhook" },
+        notifyReasons: {
+          "bad-serverchan-key": "SendKey 格式不对，应以 scx- 开头",
+          "bad-bark-server": "Bark 服务器地址要以 http:// 或 https:// 开头",
+          "bad-webhook-url": "Webhook 地址要以 http:// 或 https:// 开头",
+          "bad-webhook-headers": "请求头要写成 JSON 对象，值都是文字",
+          timeout: "10 秒内没有回应",
+          network: "连不上服务器",
+          http: "服务器返回 HTTP {status}",
+          rejected: "服务商没有接受，请检查 Key 和内容格式",
+          internal: "插件内部出错",
+          request: "没能发出测试，请刷新页面再试",
+        },
         regenerate: "重新生成入口路径",
         regenerateHint: "保存后旧地址失效，所有设备都需要用新地址重新进入",
         presetPrivate: "只允许局域网和 VPN",
@@ -96,6 +119,17 @@ window.__ModuleLoader__.load({
           upstreamPort: "上游端口",
           logMaxBytes: "日志上限（字节）",
           logKeep: "日志保留份数",
+          notifyEnabled: "启用通知",
+          notifyDone: "完成时通知",
+          notifyFailed: "出错时通知",
+          notifyWaiting: "等你处理时通知",
+          notifyMinSeconds: "最短用时（秒）",
+          serverchanKey: "Server酱 Max SendKey",
+          barkServer: "Bark 服务器",
+          barkKey: "Bark 设备 Key",
+          webhookUrl: "Webhook 地址",
+          webhookHeaders: "Webhook 请求头",
+          webhookBody: "Webhook 正文",
         },
         more: "说明与建议",
         lang: "zh",
@@ -147,6 +181,27 @@ window.__ModuleLoader__.load({
         groupGate: "Gate",
         groupTls: "Encryption (TLS)",
         groupAdvanced: "Advanced",
+        groupNotify: "Notifications",
+        notifyTest: "Send a test",
+        notifyTesting: "Sending…",
+        notifyTestHint: "Goes to every saved channel. Save your changes first.",
+        notifyNone: "No saved channel yet: enter a key or a webhook address and save.",
+        notifySent: "{channel}: accepted by the service",
+        notifyFailedLine: "{channel}: {reason}",
+        notifyLast: "The last notification failed: ",
+        channels: { serverchan: "Serverchan Max", bark: "Bark", webhook: "Webhook" },
+        notifyReasons: {
+          "bad-serverchan-key": "the SendKey should start with scx-",
+          "bad-bark-server": "the Bark server must start with http:// or https://",
+          "bad-webhook-url": "the webhook address must start with http:// or https://",
+          "bad-webhook-headers": "the headers must be a JSON object with text values",
+          timeout: "no reply within 10 seconds",
+          network: "could not reach the server",
+          http: "the server answered HTTP {status}",
+          rejected: "the service did not accept it; check the key and the body format",
+          internal: "the plugin hit an internal error",
+          request: "the test could not be sent; reload the page and try again",
+        },
         regenerate: "Regenerate the entry path",
         regenerateHint: "After saving, the old address stops working and every device re-enters with the new one",
         presetPrivate: "LAN and VPN only",
@@ -164,6 +219,17 @@ window.__ModuleLoader__.load({
           upstreamPort: "Upstream port",
           logMaxBytes: "Log size cap (bytes)",
           logKeep: "Rotated logs kept",
+          notifyEnabled: "Turn on notifications",
+          notifyDone: "Notify when finished",
+          notifyFailed: "Notify on failure",
+          notifyWaiting: "Notify when waiting for you",
+          notifyMinSeconds: "Shortest run (seconds)",
+          serverchanKey: "Serverchan Max SendKey",
+          barkServer: "Bark server",
+          barkKey: "Bark device key",
+          webhookUrl: "Webhook address",
+          webhookHeaders: "Webhook headers",
+          webhookBody: "Webhook body",
         },
         more: "Details and advice",
         lang: "en",
@@ -427,6 +493,146 @@ window.__ModuleLoader__.load({
           ["Advice", ["Lower it when disk space is tight, raise it when you need older access records."]],
         ],
       },
+      notifyEnabled: {
+        zh: [
+          ["作用",["总开关：会话需要你时，由这台电脑把消息发到下面填好的通道。"]],
+          ["取值",["开：所有已填写的通道都会收到。","关：不发通知；「发送测试通知」仍然可用。"]],
+          ["关联",["和代理是否启用无关：只在本机使用 DSH 也能收到通知。","消息只含会话名和状态，不含对话内容；子代理不会单独触发。"]],
+          ["建议",["先填一个通道，保存后发一条测试，再打开。"]],
+        ],
+        en: [
+          ["What it does",["Master switch: when a session needs you, this computer sends a message to every channel filled in below."]],
+          ["Values",["On: every configured channel receives it.","Off: nothing is sent; Send a test still works."]],
+          ["Related",["Independent of the proxy: it also works when DSH is only used on this computer.","A message has the session title and a status, never conversation text; subagents do not notify on their own."]],
+          ["Advice",["Fill in one channel, save, send a test, then turn this on."]],
+        ],
+      },
+      notifyDone: {
+        zh: [
+          ["作用",["会话完成、并且所有子代理都结束后通知。"]],
+          ["取值",["开始下一轮（例如目标模式自动继续）时不会提前通知。"]],
+          ["建议",["短对话太吵时，调大「最短用时」，不必关掉它。"]],
+        ],
+        en: [
+          ["What it does",["Notifies when a session has finished and all its subagents have ended."]],
+          ["Values",["Nothing is sent early when another turn starts right away, such as a goal round."]],
+          ["Advice",["If short chats are noisy, raise Shortest run instead of turning this off."]],
+        ],
+      },
+      notifyFailed: {
+        zh: [
+          ["作用",["运行出错、被拦截或达到输出上限时通知。"]],
+          ["取值",["你自己点停止不会通知。"]],
+          ["建议",["建议保持开启。"]],
+        ],
+        en: [
+          ["What it does",["Notifies when a run stops with an error, is blocked, or reaches the output limit."]],
+          ["Values",["Stopping a run yourself does not notify."]],
+          ["Advice",["Keep it on."]],
+        ],
+      },
+      notifyWaiting: {
+        zh: [
+          ["作用",["有审批、提问或计划审阅在等你时通知。"]],
+          ["取值",["等待超过 15 秒才发；这段时间内处理了，或被自动放行，就不发。"]],
+          ["建议",["建议保持开启：这时 DSH 停着等你。"]],
+        ],
+        en: [
+          ["What it does",["Notifies when an approval, a question or a plan review is waiting for you."]],
+          ["Values",["Sent after 15 seconds; nothing is sent if it is answered, or approved automatically, before that."]],
+          ["Advice",["Keep it on: DSH is paused until you answer."]],
+        ],
+      },
+      notifyMinSeconds: {
+        zh: [
+          ["作用",["用时短于这个秒数的完成不通知。"]],
+          ["取值",["单位是秒，默认 30；0 = 每次完成都通知。"]],
+          ["例外",["出错和等待处理不受它影响。"]],
+          ["建议",["30–60 秒适合多数情况。"]],
+        ],
+        en: [
+          ["What it does",["A run that finishes faster than this does not notify."]],
+          ["Values",["In seconds, default 30; 0 = notify every time."]],
+          ["Not affected",["Failures and requests waiting for you."]],
+          ["Advice",["30 to 60 seconds suits most uses."]],
+        ],
+      },
+      serverchanKey: {
+        zh: [
+          ["作用",["Server酱 Max 的 SendKey。填了就启用这个通道。"]],
+          ["取值",["格式是 scx-<数字>-<字母数字>，在 max.ft07.com 的「Key 管理」里复制。","不支持 Server酱³（sctp 开头）和 Turbo（SCT 开头）的 Key。"]],
+          ["关联",["Key 保存在 profile 的配置里，不会写进日志。"]],
+          ["建议",["在手机上装好 Server酱 Max App 并登录后再测试。"]],
+        ],
+        en: [
+          ["What it does",["The SendKey of Serverchan Max. Filling it in turns the channel on."]],
+          ["Values",["Looks like scx-<number>-<letters and digits>; copy it from Key management at max.ft07.com.","Serverchan 3 (sctp…) and Turbo (SCT…) keys are not supported."]],
+          ["Related",["The key is stored in the profile configuration and never written to the log."]],
+          ["Advice",["Install the Serverchan Max app and sign in before testing."]],
+        ],
+      },
+      barkServer: {
+        zh: [
+          ["作用",["Bark 服务器地址。"]],
+          ["取值",["默认是官方服务器 https://api.day.app；自建时填自己的地址。"]],
+          ["建议",["没有自建就保持默认。"]],
+        ],
+        en: [
+          ["What it does",["The Bark server address."]],
+          ["Values",["Defaults to the official https://api.day.app; enter your own when self-hosting."]],
+          ["Advice",["Keep the default unless you host a server."]],
+        ],
+      },
+      barkKey: {
+        zh: [
+          ["作用",["Bark App 里显示的设备 Key。填了就启用这个通道。"]],
+          ["取值",["测试地址 https://api.day.app/<Key>/… 里的那一段。"]],
+          ["建议",["只填 Key，不要填整个网址。"]],
+        ],
+        en: [
+          ["What it does",["The device key shown in the Bark app. Filling it in turns the channel on."]],
+          ["Values",["It is the <key> part of the sample address https://api.day.app/<key>/…"]],
+          ["Advice",["Enter only the key, not the whole address."]],
+        ],
+      },
+      webhookUrl: {
+        zh: [
+          ["作用",["把通知用 POST 发到这个地址。填了就启用这个通道。"]],
+          ["取值",["以 http:// 或 https:// 开头。","不跟随跳转，免得把密钥带到别的网站。"]],
+          ["关联",["内容由「Webhook 正文」决定，可以接企业微信、钉钉、飞书、ntfy 等。"]],
+          ["建议",["机器人地址里常带密钥，把它当密码对待。"]],
+        ],
+        en: [
+          ["What it does",["Notifications are sent to this address with POST. Filling it in turns the channel on."]],
+          ["Values",["Starts with http:// or https://.","Redirects are not followed, so credentials cannot reach another site."]],
+          ["Related",["Webhook body decides the content, so it works with WeCom, DingTalk, Feishu, ntfy and others."]],
+          ["Advice",["Robot addresses often contain a secret; do not share them."]],
+        ],
+      },
+      webhookHeaders: {
+        zh: [
+          ["作用",["附加的请求头，写成 JSON 对象。"]],
+          ["取值",["例如 {\"Authorization\":\"Bearer 你的令牌\"}；不需要就留空。"]],
+          ["建议",["只有对方要求鉴权时才填。"]],
+        ],
+        en: [
+          ["What it does",["Extra request headers as a JSON object."]],
+          ["Values",["For example {\"Authorization\":\"Bearer your-token\"}; leave it empty if none are needed."]],
+          ["Advice",["Fill it in only when the receiver asks for authentication."]],
+        ],
+      },
+      webhookBody: {
+        zh: [
+          ["作用",["请求正文的模板。"]],
+          ["取值",["可用 {title}、{body}、{session}、{event}、{time}；{event} 是 done、failed、waiting 或 test。","写成 JSON 就按 JSON 发送，内容会自动转义；否则按纯文本发送。"]],
+          ["建议",["企业微信可以用：{\"msgtype\":\"text\",\"text\":{\"content\":\"{title}\\n{body}\"}}"]],
+        ],
+        en: [
+          ["What it does",["Template of the request body."]],
+          ["Values",["Use {title}, {body}, {session}, {event} and {time}; {event} is done, failed, waiting or test.","A JSON template is sent as JSON with values escaped; anything else is sent as plain text."]],
+          ["Advice",["For WeCom use: {\"msgtype\":\"text\",\"text\":{\"content\":\"{title}\\n{body}\"}}"]],
+        ],
+      },
     };
 
     /** A number from field text: the fallback when empty, undefined when it is not a number. */
@@ -473,6 +679,22 @@ window.__ModuleLoader__.load({
         if (n === 0) return zh ? "0 = 不留历史，轮转时直接清空。" : "0 = keep no history; the log is emptied on rotation.";
         return zh ? "保留 access.log.1…" + n + "。" : "Keeps access.log.1…" + n + ".";
       },
+      notifyEnabled: (v, zh) => (v === "true" ? (zh ? "会话需要你时，发到所有已填写的通道。" : "Sent to every configured channel when a session needs you.") : (zh ? "已关闭：不发通知。" : "Off: nothing is sent.")),
+      notifyDone: (v, zh) => (v === "true" ? (zh ? "会话和它的子代理都结束后通知。" : "Sent once the session and its subagents have ended.") : (zh ? "完成时不通知。" : "Not sent when a run finishes.")),
+      notifyFailed: (v, zh) => (v === "true" ? (zh ? "出错、被拦截或达到输出上限时通知。" : "Sent on an error, a block or the output limit.") : (zh ? "出错时不通知。" : "Not sent on failure.")),
+      notifyWaiting: (v, zh) => (v === "true" ? (zh ? "审批、提问或计划等了 15 秒还没处理时通知。" : "Sent when an approval, question or plan has waited 15 seconds.") : (zh ? "等你处理时不通知。" : "Not sent while something waits for you.")),
+      notifyMinSeconds: (v, zh) => {
+        const n = num(v, 30);
+        if (n === undefined) return zh ? "秒数；0 = 每次都通知。" : "A number of seconds; 0 = always notify.";
+        if (n === 0) return zh ? "0 = 每次完成都通知。" : "0 = notify after every run.";
+        return zh ? "用时不到 " + n + " 秒的完成不通知。" : "Runs that finish within " + n + " seconds do not notify.";
+      },
+      serverchanKey: (v, zh) => (v.trim() === "" ? (zh ? "留空：不使用。" : "Empty: not used.") : (zh ? "以 scx- 开头的 SendKey。" : "A SendKey that starts with scx-.")),
+      barkServer: (v, zh) => (zh ? "默认是官方服务器；填了设备 Key 才会使用。" : "The official server by default; used once a device key is set."),
+      barkKey: (v, zh) => (v.trim() === "" ? (zh ? "留空：不使用。" : "Empty: not used.") : (zh ? "只填 Key，不要填整个网址。" : "Only the key, not the whole address.")),
+      webhookUrl: (v, zh) => (v.trim() === "" ? (zh ? "留空：不使用。" : "Empty: not used.") : (zh ? "用 POST 发到这个地址。" : "Sent to this address with POST.")),
+      webhookHeaders: (v, zh) => (v.trim() === "" ? (zh ? "留空：不加请求头。" : "Empty: no extra headers.") : (zh ? "JSON 对象，例如 {\"Authorization\":\"…\"}。" : "A JSON object such as {\"Authorization\":\"…\"}.")),
+      webhookBody: (v, zh) => (zh ? "可用 {title}、{body}、{session}、{event}、{time}。" : "Use {title}, {body}, {session}, {event} and {time}."),
     };
     /** Hint line for a field in the page language. */
     function hintFor(name, text, t) {
@@ -522,6 +744,19 @@ window.__ModuleLoader__.load({
         { spec: booleanField("tlsEnabled"), kind: "boolean" },
         { spec: settingsTextField("tlsPfxPath"), kind: "text" },
         { spec: settingsTextField("tlsPassphrase"), kind: "text", secret: true },
+      ] },
+      { title: "groupNotify", notify: true, fields: [
+        { spec: booleanField("notifyEnabled"), kind: "boolean" },
+        { spec: booleanField("notifyDone"), kind: "boolean" },
+        { spec: booleanField("notifyFailed"), kind: "boolean" },
+        { spec: booleanField("notifyWaiting"), kind: "boolean" },
+        { spec: settingsNumberField("notifyMinSeconds"), kind: "number" },
+        { spec: settingsTextField("serverchanKey"), kind: "text", secret: true },
+        { spec: settingsTextField("barkKey"), kind: "text", secret: true },
+        { spec: settingsTextField("barkServer"), kind: "text" },
+        { spec: settingsTextField("webhookUrl"), kind: "text", secret: true },
+        { spec: settingsTextField("webhookHeaders"), kind: "text", secret: true },
+        { spec: settingsTextField("webhookBody"), kind: "text" },
       ] },
       { title: "groupAdvanced", fields: [
         { spec: settingsTextField("upstreamHost"), kind: "text", auto: true },
@@ -790,6 +1025,41 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /** One line per channel result, in the page language. */
+    function notifyLine(result, t) {
+      const channel = t.channels[result.channel] ?? result.channel;
+      if (result.ok) return t.notifySent.replace("{channel}", channel);
+      const reason = (t.notifyReasons[result.code] ?? result.code).replace("{status}", String(result.status ?? ""));
+      return t.notifyFailedLine.replace("{channel}", channel).replace("{reason}", reason);
+    }
+
+    /** Test button with its results, and any channel whose last delivery failed. */
+    function NotifyPanel(props) {
+      const { t, last } = props;
+      const [state, setState] = react.useState({ busy: false });
+      const send = async () => {
+        setState({ busy: true });
+        try {
+          const response = await fetch(NOTIFY_TEST_URL, { method: "POST", credentials: "same-origin", cache: "no-store" });
+          if (!response.ok) throw new Error(String(response.status));
+          setState({ busy: false, results: (await response.json()).results });
+        } catch (_error) {
+          setState({ busy: false, error: t.notifyReasons.request });
+        }
+      };
+      const lines = [];
+      if (state.error) lines.push(h("p", { key: "error", style: S.error }, state.error));
+      else if (state.results && state.results.length === 0) lines.push(h("p", { key: "none", style: S.warn }, t.notifyNone));
+      else if (state.results) for (const result of state.results) lines.push(h("p", { key: result.channel, style: result.ok ? S.ok : S.error }, notifyLine(result, t)));
+      else for (const result of Object.values(last ?? {})) if (!result.ok) lines.push(h("p", { key: result.channel, style: S.error }, t.notifyLast + notifyLine(result, t)));
+      return h(
+        "div",
+        { "data-rap-notify": "" },
+        h("div", { style: S.regen }, h(ActionButton, { disabled: state.busy, onClick: send }, state.busy ? t.notifyTesting : t.notifyTest), h("span", { style: S.hint }, t.notifyTestHint)),
+        lines,
+      );
+    }
+
     /** The page: a one-liner for the row list, status + grouped form for its own page. */
     function RemoteAccessProxyCard(props) {
       const t = copy();
@@ -831,6 +1101,7 @@ window.__ModuleLoader__.load({
       for (const group of GROUPS) {
         body.push(h("h4", { key: "title-" + group.title, style: S.groupTitle }, t[group.title]));
         for (const entry of group.fields) if (!entry.hidden) body.push(field(entry));
+        if (group.notify) body.push(h(NotifyPanel, { key: "notify", t, last: status?.notify?.last }));
         if (group.gate) {
           body.push(
             h(

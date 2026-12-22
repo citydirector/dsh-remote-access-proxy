@@ -45,6 +45,30 @@ Stop the corresponding DSH instance before CLI changes and restart afterwards. P
 
 Access to host settings depends on the DSH version and its remote-access policy. Plugin updates are managed from DSH’s Plugins page.
 
+## Notifications
+
+When a session needs you, the computer running DSH pushes a message to your phone. It needs neither a browser nor HTTPS. It is off by default and independent of the proxy switch.
+
+1. Under **Notifications** on the configuration page, fill in at least one channel and save:
+   - **Serverchan Max**: a SendKey starting with `scx-`, with its app installed and signed in on the phone;
+   - **Bark** (iPhone): the device key shown in the app, plus the server address when self-hosting;
+   - **Webhook**: an address, with an optional body and headers, for WeCom, DingTalk, Feishu, ntfy and others.
+2. Click **Send a test**, and once it arrives switch **Turn on notifications** on.
+
+| When | Details |
+|---|---|
+| Finished | Sent after the session and all its subagents have ended; runs shorter than **Shortest run** (30 seconds by default) stay silent |
+| Failed | The run hit an error, was blocked, or reached the output limit. Stopping it yourself does not notify |
+| Waiting for you | An approval, question or plan review has waited 15 seconds |
+
+A message has the session title and a status, never conversation text, but it does pass through the service you choose. Keys, addresses and headers are stored in the profile configuration and never written to the log. Network errors, rate limits and server errors are retried at most twice.
+
+The webhook body can use `{title}`, `{body}`, `{session}`, `{event}` (`done` / `failed` / `waiting` / `test`) and `{time}`. In a JSON template the values are escaped for you. A WeCom robot, for example:
+
+```json
+{"msgtype":"text","text":{"content":"{title}\n{body}"}}
+```
+
 ## Do I need TLS?
 
 No. DSH 0.2 works over plain http.
@@ -112,6 +136,10 @@ Every field is a `.volatile()` field of the plugin's Cordis `Config`, stored in 
 | `upstreamHost` / `upstreamPort` | Upstream DSH. Empty / `0` follows the running instance: the bound port from its `webServer` service, then `webStartup` (3080 under `dsh web`; a desktop launch passes `--port 0`, so its real port exists only on `webServer`) |
 | `tlsEnabled` / `tlsPfxPath` / `tlsPassphrase` | TLS (pfx certificate) |
 | `logMaxBytes` / `logKeep` | `access.log` rotation: rotate past the cap (default 1 MiB), keep this many old files (default 3); `0` turns rotation / history off |
+| `notifyEnabled` / `notifyDone` / `notifyFailed` / `notifyWaiting` | Notification master switch (off by default) and one switch per kind (on by default) |
+| `notifyMinSeconds` | Finished runs shorter than this many seconds stay silent (default `30`) |
+| `serverchanKey` / `barkKey` / `barkServer` | Serverchan Max SendKey; Bark device key and server (default `https://api.day.app`) |
+| `webhookUrl` / `webhookHeaders` / `webhookBody` | Webhook address, extra headers (a JSON object) and body template |
 
 ## Updating
 
@@ -134,6 +162,7 @@ dsh-remote-access-proxy/
 ├── package.json                        # bundle manifest + dsh.client; "." = proxy, "./client" = page
 ├── cordis.patch.yml                    # the one row this bundle inserts (by package name)
 ├── plugin/dsh-remote-access-proxy.mjs  # host: gate + forwarding + status route
+├── plugin/notify.mjs                 # host: when to notify + the three push channels
 ├── client/index.js                     # browser: the configuration page
 ├── config/cordis.patch.example.yml     # hand-configuration template
 ├── locale/{en,zh}.json                 # Plugins-page title and description
@@ -142,7 +171,8 @@ dsh-remote-access-proxy/
 
 ```bash
 pnpm install
-node test-remote-access-proxy.mjs   # Expected: 78 passed, 0 failed
+node test-remote-access-proxy.mjs   # Expected: 0 failed
+node test/notify.spec.mjs           # notifications
 ```
 
 The tests mock a DSH upstream (launch-token exchange + `dsh-auth` cookie gate) and the host contract the plugin relies on, and cover the gate, cookie injection, token stripping, 303 rewrite, 401 self-heal, WS upgrade, log rotation, secret generation and write-back, the status route, failure reasons (invalid path, busy port, bad allow-list entry), the password sign-in (deep links, lockout, logout, revocation), the allow list (drop, loopback, reporting), the 1.1 → 1.2 migration, upstream auto-detect, closing every connection on a hot swap and rebinding the port at once, and the package layout.

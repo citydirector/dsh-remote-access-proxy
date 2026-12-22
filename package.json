@@ -27,6 +27,7 @@
   "files": [
     "cordis.patch.yml",
     "plugin/dsh-remote-access-proxy.mjs",
+    "plugin/notify.mjs",
     "client/index.js",
     "config",
     "locale",
@@ -64,7 +65,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "test": "node test-remote-access-proxy.mjs && node --test test/compatibility.spec.mjs test/publish-guard.spec.mjs"
+    "test": "node test-remote-access-proxy.mjs && node --test test/compatibility.spec.mjs test/publish-guard.spec.mjs test/notify.spec.mjs"
   },
   "devDependencies": {
     "semver": "^7.8.5"
