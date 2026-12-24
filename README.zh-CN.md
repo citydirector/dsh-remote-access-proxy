@@ -8,7 +8,7 @@
 
 插件在 DSH 里起一个小型反向代理：远程设备只要打开一个带随机路径的地址，就能用完整的 Web GUI，不用手动管理 DSH 的宿主认证凭证。前面接什么都行：局域网 IP、easytier、ZeroTier、Tailscale、nginx、Caddy、Cloudflare Tunnel。
 
-需要 **DSH >=0.2.1-rc.2 <0.4.0**（含 0.3.0 预发布版） 与 **Node.js 24.9+**。
+需要 **DSH 0.2.1-rc.2 至 0.4.0-rc.1**（含两端及 0.3.0 预发布版）与 **Node.js 24.9+**。
 
 ## 快速开始
 

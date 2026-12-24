@@ -8,7 +8,7 @@ Use DSH (DeepSeek Harness) from your phone, tablet, or another computer's browse
 
 The plugin runs a small reverse proxy inside DSH. A remote device opens one address with a random path and gets the full Web GUI, without needing to manage DSH's host credentials. Anything can sit in front: a LAN IP, easytier, ZeroTier, Tailscale, nginx, Caddy, Cloudflare Tunnel.
 
-Requires **DSH >=0.2.1-rc.2 <0.4.0** (including 0.3.0 prereleases) and **Node.js 24.9+**.
+Requires **DSH 0.2.1-rc.2 through 0.4.0-rc.1** (including 0.3.0 prereleases) and **Node.js 24.9+**.
 
 ## Quick start
 
