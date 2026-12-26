@@ -67,6 +67,7 @@ window.__ModuleLoader__.load({
         disabled: "已关闭",
         error: "未能启动",
         unknown: "读取状态中…",
+        freePort: "端口 {port} 现在可用",
         unreachable: "读不到代理状态（插件可能未运行）",
         entries: "入口地址",
         entriesHint: "在同一网络（局域网 / VPN / 反代）的设备上用浏览器打开其中一个地址，存成书签或添加到主屏幕即可。",
@@ -150,6 +151,7 @@ window.__ModuleLoader__.load({
         off: "关",
         reasons: {
           "port-in-use": "端口 {port} 已被占用：换一个端口，或关掉占用它的程序（两个 DSH 共用同一个 profile 也会这样）",
+          "port-reserved": "端口 {port} 在 Windows 预留的一整段端口里，并没有程序占用它（常见于 WSL 镜像网络和 Hyper-V）。相邻的端口同样不能用，要换到这一段之外",
           "bad-allow": "这些来源地址写法不对：{detail}。可以写 IP（10.0.0.5）、网段（10.0.0.0/24）或范围（10.0.0.5-10.0.0.9）",
           "bad-password": "访问密码最长 256 个字符",
           "port-denied": "没有权限监听端口 {port}：换一个 1024 以上的端口",
@@ -168,6 +170,7 @@ window.__ModuleLoader__.load({
         disabled: "Off",
         error: "Not running",
         unknown: "Reading status…",
+        freePort: "Port {port} is free right now",
         unreachable: "Can't read the proxy status (the plugin may not be running)",
         entries: "Entry addresses",
         entriesHint: "Open one of these in a browser on a device on the same network (LAN, VPN, or behind your reverse proxy), then bookmark it or add it to the home screen.",
@@ -251,6 +254,7 @@ window.__ModuleLoader__.load({
         off: "Off",
         reasons: {
           "port-in-use": "Port {port} is already in use: pick another port, or close the program holding it (two DSH apps sharing one profile do this too)",
+          "port-reserved": "Port {port} is in a whole range Windows has reserved; no program holds it (usually WSL mirrored networking or Hyper-V). The ports next to it fail too, so pick one outside that range",
           "bad-allow": "These client addresses aren't valid: {detail}. Use an IP (10.0.0.5), a CIDR block (10.0.0.0/24) or a range (10.0.0.5-10.0.0.9)",
           "bad-password": "The access password can be at most 256 characters",
           "port-denied": "No permission to listen on port {port}: pick a port above 1024",
@@ -332,14 +336,14 @@ window.__ModuleLoader__.load({
           ["作用", ["代理监听的端口，入口地址里的 :端口 就是它。"]],
           ["取值", ["1–65535 的整数，默认 13337。", "代理在本机所有网卡上监听（先 IPv6 的 ::，不支持时用 IPv4 的 0.0.0.0）。", "不是这个范围的整数：不启动，状态里会说明。"]],
           ["关联", ["端口对所有网卡开放，谁能连由「允许的来源地址」决定。", "端口被占用时状态会提示；代理会先重试几次，旧实例刚退出时通常能自己恢复。"]],
-          ["例外", ["没有权限监听的端口（常见于 1024 以下）：状态提示换一个 1024 以上的端口。"]],
+          ["例外", ["没有权限监听的端口（常见于 1024 以下）：状态提示换一个 1024 以上的端口。", "Windows 会给 WSL 镜像网络和 Hyper-V 整段预留端口，段里的端口没有程序占用也不能用；重启 WSL 或电脑后这一段可能会变。状态会说明，并给出一个可用的端口。"]],
           ["建议", ["一般保持默认。冲突时换一个 1024 以上的端口；两个 DSH 共用同一个 profile 也会抢同一个端口。"]],
         ],
         en: [
           ["What it does", ["The port the proxy listens on; it is the :port in the entry addresses."]],
           ["Values", ["An integer from 1 to 65535, default 13337.", "The proxy listens on every interface of this machine (IPv6 :: first, IPv4 0.0.0.0 when that is not supported).", "Anything else: the proxy does not start and the status says why."]],
           ["Related", ["The port is open on every interface; Allowed client addresses decides who may connect.", "When the port is busy the status says so; the proxy retries a few times first, so a replaced instance usually recovers by itself."]],
-          ["Not affected", ["A port the system does not let you use (often below 1024): the status asks for a port above 1024."]],
+          ["Not affected", ["A port the system does not let you use (often below 1024): the status asks for a port above 1024.", "Windows reserves whole port ranges for WSL mirrored networking and Hyper-V; those ports fail although no program holds them, and the range can move when WSL or the computer restarts. The status says so and names a port that is free."]],
           ["Advice", ["Keep the default. On a conflict pick a port above 1024; two DSH apps sharing one profile also fight for the same port."]],
         ],
       },
@@ -929,6 +933,7 @@ window.__ModuleLoader__.load({
           ? status.error
           : template.replace("{port}", String(status.listenPort)).replace("{detail}", String(status.detail ?? ""));
         children.push(h("p", { key: "reason", style: S.reason, title: status.error }, text));
+        if (status.suggestedPort !== undefined) children.push(h("p", { key: "free", style: S.note }, t.freePort.replace("{port}", String(status.suggestedPort))));
       }
       if (state === "listening" && Array.isArray(status.urls) && status.urls.length > 0) {
         children.push(h("p", { key: "label", style: S.label }, t.entries));

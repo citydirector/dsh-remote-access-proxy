@@ -99,10 +99,12 @@ openssl pkcs12 -export -inkey key.pem -in cert.pem -out dsh-proxy.pfx -passout p
 | 配置页显示 | 怎么办 |
 |---|---|
 | 端口 … 已被占用 | 换个端口，或关掉占用它的程序。两个 DSH（例如便携版和桌面版）共用同一个 `data` 目录时也会这样，见下文 |
+| 端口 … 在 Windows 预留的一整段端口里 | 没有程序占用它，是系统把一整段端口留给了 WSL 镜像网络或 Hyper-V，相邻端口也不能用。换成页面给出的可用端口，见下文 |
 | 这些来源地址写法不对 | 写 IP（`10.0.0.5`）、网段（`10.0.0.0/24`）或范围（`10.0.0.5-10.0.0.9`） |
 | 证书读不出来 | 检查证书路径（相对路径相对 DSH 的工作目录）和口令 |
 | 读不到代理状态 | 插件没在运行：确认插件和组件的开关都是开的 |
 
+- **昨天还能用的端口，重启后变成不可用**：`.wslconfig` 设了 `networkingMode=mirrored` 时，WSL 启动后会在 Windows 上占住连续 4096 个端口，给 Linux 的出站连接用（[microsoft/WSL#40169](https://github.com/microsoft/WSL/issues/40169)）。这一段每次启动可能不同，`netstat` 和 `netsh interface ipv4 show excludedportrange` 都看不到。在 WSL 里执行 `cat /proc/sys/net/ipv4/ip_local_port_range` 能看到当前范围，监听端口选在它之外。
 - **远程设备完全连不上**（连接被重置）：它的地址不在白名单里。配置页会显示被拒绝的地址，把它加进去，或点「只允许局域网和 VPN」。
 - **远程打开显示 `forbidden`**：随机路径不对。重新打开完整的入口地址。
 - **升级 DSH 后只显示纯文本 `unauthorized`**：将本插件更新到 1.5.3 或更高版本。DSH 0.2.2 桌面端已改用 provider 认证，旧版插件只支持 launch token 交换。

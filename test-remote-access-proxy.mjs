@@ -552,8 +552,67 @@ async function main() {
     if (status?.state === "error") break
   }
   check("a busy port is reported, not swallowed", status?.state === "error" && status.code === "port-in-use" && status.listenPort === busyPort, JSON.stringify(status))
+  check("a busy port comes with a free one to use instead", Number.isInteger(status?.suggestedPort) && status.suggestedPort !== busyPort, JSON.stringify(status))
   busyCtx._disposeAll()
   await new Promise(resolve => blocker.close(resolve))
+
+  // A range Windows reserved (WSL mirrored networking, Hyper-V) fails like a busy
+  // port with no listener behind it; its refused neighbours give it away.
+  const refused = (from, to) => async (port) => port < from || port > to
+  const windows = (port, isFree) => plugin.diagnosePort(port, { platform: "win32", isFree })
+  for (const [where, port] of [["inside", 40961], ["at the start of", 39160], ["at the end of", 43255]]) {
+    const found = await windows(port, refused(39160, 43255))
+    check(`a port ${where} a reserved range is recognized`, found.reserved === true && found.suggestedPort === 13337, JSON.stringify(found))
+  }
+  check("a port held by one program is not called reserved", (await windows(40961, refused(40961, 40961))).reserved === false)
+  check("seven refused ports in a row are not a reservation, eight are", (await windows(5003, refused(5000, 5006))).reserved === false && (await windows(5003, refused(5000, 5007))).reserved === true)
+  check("the ends of the port space do not count as refused", (await windows(65535, refused(65535, 65535))).reserved === false && (await windows(1, refused(1, 1))).reserved === false)
+  check("other systems have no reserved ranges", (await plugin.diagnosePort(40961, { platform: "linux", isFree: refused(39160, 43255) })).reserved === false)
+  check("the free port skips the refused one and taken ones", (await windows(13337, refused(13337, 13339))).suggestedPort === 13340)
+  check("no free port found means none is suggested", !("suggestedPort" in await windows(13337, async () => false)))
+
+  // The same through the real listener: a run of ports nothing else can take.
+  const holdRun = async (count) => {
+    for (let base = 21000; base < 30000; base += count) {
+      const held = []
+      for (let port = base; port < base + count; port += 1) {
+        const server = http.createServer()
+        const ok = await new Promise((resolve) => {
+          server.once("error", () => resolve(false))
+          server.listen(port, "::", () => resolve(true))
+        })
+        if (!ok) break
+        held.push(server)
+      }
+      if (held.length === count) return { base, release: () => Promise.all(held.map((server) => new Promise((resolve) => server.close(resolve)))) }
+      await Promise.all(held.map((server) => new Promise((resolve) => server.close(resolve))))
+    }
+    throw new Error("no run of free ports for the fixture")
+  }
+  const run = await holdRun(12)
+  const runCtx = createCtx(
+    { ...ctx2._state, enabled: true, listenPort: run.base + 5, secretPath: "abcd1234", cookieValue: "validcookie123" },
+    connection,
+  )
+  plugin.apply(runCtx, runCtx._refs)
+  for (let i = 0; i < 40; i += 1) {
+    await sleep(100)
+    status = await readStatus()
+    if (status?.state === "error") break
+  }
+  const expectedCode = process.platform === "win32" ? "port-reserved" : "port-in-use"
+  check("a refused run reaches the page with its own reason and a free port", status?.code === expectedCode && Number.isInteger(status.suggestedPort) && (status.suggestedPort < run.base || status.suggestedPort >= run.base + 12), JSON.stringify(status))
+  // A corrected port recovers without a restart.
+  const recoveredPort = await freePort()
+  runCtx._commit({ listenPort: recoveredPort })
+  await sleep(150)
+  status = await readStatus()
+  check("choosing another port recovers in place", status?.state === "listening" && status.listenPort === recoveredPort && status.suggestedPort === undefined, JSON.stringify(status))
+  // Disposed while the ports are still being probed: the late answer is dropped.
+  runCtx._commit({ listenPort: run.base + 5 })
+  runCtx._disposeAll()
+  await run.release()
+
 
   // 8a') migration from the pre-1.2 row: the user patch names the module by an
   //      absolute file URL (copied there by the configuration editor). It must be
@@ -1055,6 +1114,27 @@ async function main() {
         "the page warns only when a channel is saved while notifications are off",
         offShown(["serverchan"], "false") && !offShown(["serverchan"], "true") && !offShown([], "false"),
       )
+    }
+    {
+      const failureText = (lang, patch) => {
+        pageStatus = { state: "error", listenPort: 40961, error: "raw reason", ...patch }
+        pageLang = lang
+        const lines = []
+        const state = { writable: true, saving: false, notifyEnabled: { text: "", overridden: false, invalid: false } }
+        walk(expand(pageCard({ view: "page", useRapCard: () => state, edit() {}, resetField() {}, save() {}, discard() {} })), (item) => { if (item.type === "p") lines.push(item.children.join("")) })
+        pageStatus = undefined
+        return lines.join("\n")
+      }
+      const reservedZh = failureText("zh-CN", { code: "port-reserved", suggestedPort: 13337 })
+      const reservedEn = failureText("en-US", { code: "port-reserved", suggestedPort: 13337 })
+      check(
+        "a reserved port is explained on the page, with the free port, in both languages",
+        reservedZh.includes("端口 40961 在 Windows 预留的一整段端口里") && reservedZh.includes("端口 13337 现在可用")
+          && reservedEn.includes("Port 40961 is in a whole range Windows has reserved") && reservedEn.includes("Port 13337 is free right now"),
+        reservedZh,
+      )
+      const plain = failureText("zh-CN", { code: "port-in-use" })
+      check("without a free port the page names none", plain.includes("端口 40961 已被占用") && !plain.includes("现在可用"), plain)
     }
     const zh = renderPage("zh-CN")
     const en = renderPage("en-US")

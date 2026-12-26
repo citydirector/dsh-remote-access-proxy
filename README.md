@@ -97,10 +97,12 @@ Then switch on "Enable TLS" in the page, fill in the path and passphrase, and sa
 | The page says | Do this |
 |---|---|
 | Port … is already in use | Pick another port, or close what holds it. Two DSH apps sharing one `data` directory (portable + desktop) do this too — see below |
+| Port … is in a whole range Windows has reserved | No program holds it: Windows set a whole range aside for WSL mirrored networking or Hyper-V, so the ports next to it fail too. Use the free port the page names — see below |
 | These client addresses aren't valid | Write an IP (`10.0.0.5`), a CIDR block (`10.0.0.0/24`) or a range (`10.0.0.5-10.0.0.9`) |
 | The certificate could not be loaded | Check the path (relative to DSH's working directory) and the passphrase |
 | Can't read the proxy status | The plugin isn't running: check both the plugin's and the component's switches |
 
+- **A port that worked yesterday is refused after a restart**: with `networkingMode=mirrored` in `.wslconfig`, WSL takes 4096 consecutive ports on Windows for outbound Linux connections ([microsoft/WSL#40169](https://github.com/microsoft/WSL/issues/40169)). The range can differ on every start, and neither `netstat` nor `netsh interface ipv4 show excludedportrange` shows it. Run `cat /proc/sys/net/ipv4/ip_local_port_range` inside WSL to see the current range and pick a listen port outside it.
 - **The remote device can't connect at all** (connection reset): its address isn't in the allow list. The page shows the address it turned away; add it, or click **LAN and VPN only**.
 - **`forbidden` on the remote device**: the path is wrong. Open the full entry address again.
 - **A plain-text `unauthorized` after upgrading DSH**: update this plugin to 1.5.3 or later. DSH 0.2.2 desktop hosts use provider authentication; older plugin versions only know the launch-token exchange.

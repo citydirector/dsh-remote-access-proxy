@@ -47,7 +47,7 @@
 import http from "node:http"
 import https from "node:https"
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto"
-import { BlockList, isIP } from "node:net"
+import { BlockList, createServer as createTcpServer, isIP } from "node:net"
 import { appendFileSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { networkInterfaces } from "node:os"
 import { fileURLToPath } from "node:url"
@@ -94,6 +94,12 @@ const LOGIN_MAX_FAILURES = 5
 const LOGIN_WINDOW_MS = 5 * 60 * 1000
 /** A ready-made allow list: private LANs, CGNAT/Tailscale, IPv6 ULA and link-local. */
 export const PRIVATE_NETWORKS = "10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7, fe80::/10"
+/** The listen port of a fresh install; the search for a free port starts here too. */
+const DEFAULT_LISTEN_PORT = 13337
+/** How many ports from the default on are tried when looking for a free one. */
+const FREE_PORT_TRIES = 64
+/** Refused ports in a row that mean a system reservation rather than a program. */
+const RESERVED_RUN = 8
 /** Rotation defaults, used when a settings object predates the log fields. */
 const DEFAULT_LOG_MAX_BYTES = 1024 * 1024
 const DEFAULT_LOG_KEEP = 3
@@ -125,7 +131,7 @@ const FIELDS = [
  */
 export const Config = z.object({
   enabled: z.boolean().default(true).volatile(),
-  listenPort: z.number().default(13337).volatile(),
+  listenPort: z.number().default(DEFAULT_LISTEN_PORT).volatile(),
   // Which client addresses may connect: IPs, CIDR blocks or a-b ranges,
   // separated by commas, spaces or new lines. Empty = any address. The proxy
   // always listens on every interface; loopback is always allowed.
@@ -176,6 +182,46 @@ function packageVersion() {
   } catch {
     return undefined
   }
+}
+
+/** Whether this process can listen on `port` at `host` right now. */
+function portIsFree(port, host) {
+  return new Promise((resolve) => {
+    const probe = createTcpServer((socket) => socket.destroy())
+    probe.once("error", () => resolve(false))
+    probe.listen({ port, host, exclusive: true }, () => probe.close(() => resolve(true)))
+  })
+}
+
+/**
+ * Why the system refuses a listen port, and a port that works instead.
+ *
+ * Windows reserves whole port ranges — 4096 ports for WSL in mirrored networking
+ * mode (EADDRINUSE), blocks of 100 for Hyper-V (EACCES) — although nothing listens
+ * there. WSL's range is not even listed by `netsh`, so the neighbours tell the two
+ * apart: a program holds single ports, a reservation a long run of them. The next
+ * port up would fail as well, which is why the free one is looked for from the
+ * default port on.
+ */
+export async function diagnosePort(port, {
+  host = "::",
+  platform = process.platform,
+  isFree = (candidate) => portIsFree(candidate, host),
+} = {}) {
+  let run = 1
+  if (platform === "win32") {
+    for (const step of [1, -1]) {
+      for (let next = port + step; run < RESERVED_RUN && next >= 1 && next <= 65535; next += step) {
+        if (await isFree(next)) break
+        run += 1
+      }
+    }
+  }
+  const result = { reserved: run >= RESERVED_RUN }
+  for (let candidate = DEFAULT_LISTEN_PORT; candidate < DEFAULT_LISTEN_PORT + FREE_PORT_TRIES; candidate += 1) {
+    if (candidate !== port && await isFree(candidate)) return { ...result, suggestedPort: candidate }
+  }
+  return result
 }
 
 /**
@@ -812,8 +858,14 @@ export function apply(ctx, config) {
   }
 
   /** Record a failure the page should show, and say it on the DSH console too. */
-  function fail(message, code = "error", detail) {
-    status = { state: "error", code, error: message, ...(detail !== undefined ? { detail } : {}) }
+  function fail(message, code = "error", detail, suggestedPort) {
+    status = {
+      state: "error",
+      code,
+      error: message,
+      ...(detail !== undefined ? { detail } : {}),
+      ...(suggestedPort !== undefined ? { suggestedPort } : {}),
+    }
     log(message)
     ctx.logger?.warn?.("remote-access-proxy: %s", message)
   }
@@ -1271,14 +1323,22 @@ export function apply(ctx, config) {
         }, 250)
         return
       }
-      const code = { EADDRINUSE: "port-in-use", EACCES: "port-denied" }[err.code] ?? "listen-error"
-      const reason = err.code === "EADDRINUSE"
-        ? `port ${resolved.listenPort} is already in use (another program, or a second DSH app sharing this profile)`
-        : err.code === "EACCES"
-          ? `no permission to listen on port ${resolved.listenPort}`
-          : `listener error ${err.code || err.message}`
-      fail(reason, code)
-      server = undefined
+      if (err.code !== "EADDRINUSE" && err.code !== "EACCES") {
+        fail(`listener error ${err.code || err.message}`, "listen-error")
+        server = undefined
+        return
+      }
+      void diagnosePort(resolved.listenPort, { host: bindHost }).then(({ reserved, suggestedPort }) => {
+        // Reconfigured or disposed while the ports were being probed.
+        if (server !== own) return
+        const [code, reason] = reserved
+          ? ["port-reserved", `port ${resolved.listenPort} is in a range Windows has reserved; no program holds it (WSL mirrored networking and Hyper-V reserve whole ranges)`]
+          : err.code === "EADDRINUSE"
+            ? ["port-in-use", `port ${resolved.listenPort} is already in use (another program, or a second DSH app sharing this profile)`]
+            : ["port-denied", `no permission to listen on port ${resolved.listenPort}`]
+        fail(suggestedPort === undefined ? reason : `${reason}; port ${suggestedPort} is free`, code, undefined, suggestedPort)
+        server = undefined
+      })
     })
     // Every interface, IPv6 and IPv4 alike; who may connect is the allow list's job.
     let bindHost = "::"
