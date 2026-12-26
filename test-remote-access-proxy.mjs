@@ -161,6 +161,9 @@ function createMockDsh() {
   })
 }
 
+/** Both names DSH 0.4.0 resolves the authentication service under. */
+const AUTHENTICATION_KEYS = ["connection:authentication", "connection.authentication"]
+
 /**
  * The DSH 0.1.7 host contract around one plugin instance: a Config of volatile
  * `{ get() }` references, the configuration editor that persists edits into the
@@ -174,7 +177,7 @@ function createMockDsh() {
  * actually bound (undefined until `listen` returns), and `active: false` mimics
  * a fiber that has not reached ACTIVE, where the strict `ctx.get` sees nothing.
  */
-function createCtx(initial, connection, { webStartup, webServer, documentPath, deferAuthentication } = {}) {
+function createCtx(initial, connection, { webStartup, webServer, documentPath, deferAuthentication, authenticationKeys = AUTHENTICATION_KEYS } = {}) {
   const state = { ...initial }
   const refs = {}
   for (const field of Object.keys(state)) refs[field] = { get: () => state[field] }
@@ -239,7 +242,7 @@ function createCtx(initial, connection, { webStartup, webServer, documentPath, d
     inject(deps, callback) {
       injected.push([...deps])
       if (deps.includes("settings")) callback({ settings: settingsStub, effect: (fn) => { fn() } })
-      if (deps.includes("connection.authentication") && connection.authentication !== undefined) {
+      if (deps.some((dep) => authenticationKeys.includes(dep)) && connection.authentication !== undefined) {
         // Real DSH may resolve the optional injection after the server starts.
         if (deferAuthentication) setTimeout(() => callback({ ...ctx, connection }), 50)
         else callback({ ...ctx, connection })
@@ -1316,7 +1319,7 @@ async function main() {
   plugin.apply(providerCtx, providerCtx._refs)
   await sleep(150)
   const provider = [...providers][0]
-  check("provider registers inside an optional authentication injection scope", providerCtx._injected.some((deps) => deps.includes("connection.authentication")) && providers.size === 1)
+  check("provider registers inside an optional authentication injection scope", providerCtx._injected.some((deps) => deps.includes("connection:authentication")) && providers.size === 1)
   let pr = await httpReq(providerHost.address().port)
   check("provider host still rejects unauthenticated direct requests", pr.status === 401)
   pr = await httpReq(providerPort, { path: "/provider-entry/" })
@@ -1366,6 +1369,22 @@ async function main() {
   check("late provider injection still serves the entry", pr.status === 200 && pr.body.includes("provider index ok"), String(pr.status))
   check("provider-only host logs no launch-token warning", !readFileSync(REAL_LOG, "utf8").slice(logBefore).includes("launch token unavailable"))
   providerCtx._disposeAll()
+  await sleep(50)
+
+  // DSH 0.4.0 renamed the service key from "." to ":" and maps the old name for a
+  // while. Every host generation gets exactly one registration, withdrawn on unload.
+  for (const [label, authenticationKeys] of [
+    ["DSH before 0.4.0 (\".\" only)", ["connection.authentication"]],
+    ["DSH 0.4.0 (both names)", AUTHENTICATION_KEYS],
+    ["DSH without the \".\" mapping (\":\" only)", ["connection:authentication"]],
+  ]) {
+    const keyCtx = createCtx({ ...providerState, enabled: false }, providerConnection, { authenticationKeys })
+    plugin.apply(keyCtx, keyCtx._refs)
+    const registered = providers.size
+    keyCtx._disposeAll()
+    await sleep(0)
+    check(`${label}: one provider registers and is withdrawn`, registered === 1 && providers.size === 0, `${registered} -> ${providers.size}`)
+  }
   providerHost.closeAllConnections()
   await new Promise((resolve) => providerHost.close(resolve))
 

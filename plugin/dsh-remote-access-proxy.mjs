@@ -1099,9 +1099,14 @@ export function apply(ctx, config) {
   // carry it: upstreamHeaders replaces browser cookies after our gate accepts.
   // Inject optionally: older hosts have no authentication service, and newer
   // Cordis rejects even feature detection through an undeclared service getter.
-  ctx.inject(["connection.authentication"], (child) => {
-    if (typeof child.connection.createPeer !== "function") return
+  // Cordis 4.2.2 (DSH 0.4.0) names associated services with ":" and still maps the
+  // older "." onto it; earlier hosts only know ".". Ask under both names, and let
+  // whichever scope opens first register: where both resolve, it is one service.
+  let bridged = false
+  const bridgeAuthentication = (child) => {
+    if (bridged || typeof child.connection.createPeer !== "function") return
     child.effect(() => {
+      bridged = true
       const expected = Buffer.from(randomBytes(32).toString("base64url"), "ascii")
       const peer = child.connection.createPeer({ principal: { kind: "owner" } })
       const cookieName = "dsh-remote-access-proxy-session"
@@ -1122,6 +1127,7 @@ export function apply(ctx, config) {
       bridgeCookie = cookieName + "=" + expected.toString("ascii")
       log("DSH provider authentication bridge registered")
       return async () => {
+        bridged = false
         active = false
         bridgeCookie = undefined
         expected.fill(0)
@@ -1132,7 +1138,9 @@ export function apply(ctx, config) {
         }
       }
     }, "dsh-remote-access-proxy: authentication bridge")
-  })
+  }
+  ctx.inject(["connection:authentication"], bridgeAuthentication)
+  ctx.inject(["connection.authentication"], bridgeAuthentication)
 
   /**
    * The launch token on older hosts without provider-based authentication.
